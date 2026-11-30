@@ -1233,7 +1233,7 @@ export default function CollectFeePage() {
         const schoolAddress = school.school_address || '83/M Madina Colony Vehari';
 
         const logoImgHtml = logoUrl
-            ? `<img src="${escStr(logoUrl)}" alt="Logo" style="width:100%;height:100%;object-fit:contain;border-radius:2mm;display:block;" />`
+            ? `<img src="${escStr(logoUrl)}" alt="Logo" style="width:16mm;height:16mm;max-width:100%;max-height:100%;object-fit:contain;display:block;" />`
             : '';
 
         const html = `<!DOCTYPE html>
@@ -1244,17 +1244,18 @@ export default function CollectFeePage() {
 <style>
   @page { size: 72mm auto; margin: 0; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; width: 100%; max-width: 72mm; font-family: 'Times New Roman', Times, serif; color: #000; }
+  html, body { margin: 0; padding: 0; width: 66mm; max-width: 66mm; font-family: 'Times New Roman', Times, serif; color: #000; background: #fff; }
   .voucher {
-    width: 100%; padding: 3mm; display: flex; flex-direction: column; box-sizing: border-box;
-    border: 2px solid #000; border-radius: 4mm; position: relative;
+    width: 100%; padding: 3mm 2.2mm; display: flex; flex-direction: column; box-sizing: border-box;
+    border: 2px solid #000; border-radius: 4mm; position: relative; background: #fff;
   }
   .voucher::before {
     content: ""; position: absolute; inset: 2px; border: 1px solid #000; border-radius: 3.3mm; pointer-events: none;
   }
 
   .header { display: flex; align-items: center; gap: 2mm; margin-bottom: 2mm; }
-  .logo-box { width: 16mm; height: 16mm; border: 1.2px solid #000; border-radius: 2mm; flex-shrink: 0; background-size: cover; background-position: center; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .logo-box { width: 16mm; height: 16mm; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+  .logo-box.empty { border: 1.2px solid #000; border-radius: 2mm; }
   .school-name { font-size: 11pt; font-weight: bold; line-height: 1.25; text-transform: uppercase; }
 
   .address-block { text-align: center; font-size: 8pt; margin-bottom: 1mm; line-height: 1.3; }
@@ -1295,9 +1296,9 @@ export default function CollectFeePage() {
     padding-top: 1.8mm;
     border-top: 0.8px dashed #000;
     text-align: center;
-    font-size: 6.2pt;
+    font-size: 5.7pt;
     line-height: 1.35;
-    letter-spacing: 0.1px;
+    letter-spacing: 0;
   }
   .dev-branding .dev-title {
     margin: 0 0 0.5mm 0;
@@ -1305,12 +1306,12 @@ export default function CollectFeePage() {
   }
   .dev-branding .dev-title strong {
     font-weight: bold;
-    letter-spacing: 0.3px;
+    letter-spacing: 0.15px;
   }
   .dev-branding .dev-contact {
     margin: 0;
-    font-size: 5.8pt;
-    letter-spacing: 0.1px;
+    font-size: 5.3pt;
+    letter-spacing: 0;
   }
 
   .no-print { margin-top: 4mm; text-align: center; padding-bottom: 6mm; }
@@ -1330,7 +1331,7 @@ export default function CollectFeePage() {
 
   @media print {
     @page { size: 72mm auto; margin: 0; }
-    html, body { width: 72mm !important; margin: 0 !important; padding: 0 !important; }
+    html, body { width: 66mm !important; max-width: 66mm !important; margin: 0 !important; padding: 0 !important; background: #fff !important; }
     .no-print { display: none !important; }
   }
 </style>
@@ -1338,7 +1339,7 @@ export default function CollectFeePage() {
 <body>
   <div class="voucher">
     <div class="header">
-      <div class="logo-box" style="${logoUrl ? 'border: none;' : ''}">
+      <div class="logo-box${logoUrl ? '' : ' empty'}">
         ${logoImgHtml}
       </div>
       <div class="school-name">${schoolNameFormatted}</div>
