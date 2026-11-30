@@ -410,7 +410,7 @@ function VoucherSlip({ v, serial, month, year, school, filterClassId }: { v: Vou
 
                 {pendingMonths >= 2 && (
                     <div className="defaulter-warning-box">
-                        <strong> تنبیہ:⚠️</strong> محترم والدین! آپ کی فیس پچھلے <strong>{pendingMonths} ماہ</strong> سے واجب الادا ہے۔ برائے مہربانی اسے فوری جمع کروائیں، بصورت دیگر سکول پالیسی کے مطابق سٹرک آف  نوٹس جاری کیا جا سکتا ہے۔
+                        <strong> تنبیہ:⚠️</strong> محترم والدین! آپ کی فیس کے بقایاجات واجب الادا ہیں۔ براہِ کرم بقایا فیس جلد از جلد جمع کروائیں۔
                     </div>
                 )}
 
@@ -737,6 +737,13 @@ export default function PrintSlipsPage() {
     };
 
     const printStyles = `
+        @font-face {
+            font-family: 'Jameel Noori Nastaleeq Web';
+            src: url('https://cdn.jsdelivr.net/npm/jameel-noori@1.1.2/fonts/jameel-noori-nastaleeq4.woff2') format('woff2');
+            font-weight: 100 900;
+            font-style: normal;
+            font-display: swap;
+        }
         @media print {
             @page { size: A4 landscape; margin: 0; }
             .sl-sidebar, .sl-topbar, .sl-overlay, .sl-toggle { display: none !important; }
@@ -939,6 +946,11 @@ export default function PrintSlipsPage() {
             font-size: 7.9pt;
             margin-bottom: 0.2mm;
         }
+        .voucher.table-ultra-compact .defaulter-warning-box {
+            font-size: 9pt;
+            line-height: 1.45;
+            padding: 0.6mm 1.2mm;
+        }
         .voucher.table-ultra-compact .dev-branding {
             margin-top: 0.5mm;
             padding-top: 0.6mm;
@@ -976,11 +988,14 @@ export default function PrintSlipsPage() {
         .defaulter-warning-box {
             flex: 0 0 auto;
             margin-top: 0.8mm;
-            padding: 0.8mm 1.2mm;
+            padding: 0.9mm 1.5mm;
             border: 1pt solid #000;
             background-color: #f7f7f7;
-            font-size: 7.5pt;
-            line-height: 1.25;
+            font-family: 'Jameel Noori Nastaleeq', 'Jameel Noori Nastaleeq Web', 'Noto Nastaliq Urdu', serif;
+            direction: rtl;
+            text-align: right;
+            font-size: 10pt;
+            line-height: 1.6;
         }
         .defaulter-warning-box .warning-head {
             font-size: 7.8pt;
