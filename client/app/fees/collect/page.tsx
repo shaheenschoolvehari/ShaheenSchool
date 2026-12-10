@@ -1257,7 +1257,7 @@ export default function CollectFeePage() {
   }
   body {
     margin: 0 auto;
-    padding: 1.5mm 4.8mm;
+    padding: 1.5mm 5.5mm;
     width: 80mm;
     max-width: 80mm;
     font-family: Arial, Helvetica, sans-serif;
@@ -1276,7 +1276,7 @@ export default function CollectFeePage() {
   }
   .voucher-inner {
     width: 100%;
-    padding: 2.4mm 2mm;
+    padding: 2.4mm 1.8mm;
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
@@ -1296,9 +1296,9 @@ export default function CollectFeePage() {
   .voucher-title { text-align: center; font-size: 10.5pt; font-weight: 700; text-transform: uppercase; margin: 1mm 0; letter-spacing: 0.4px; color: #000; }
 
   .info { font-size: 8pt; font-weight: 400; margin-bottom: 2mm; line-height: 1.45; color: #000; }
-  .info-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1mm; white-space: nowrap; font-size: 7.4pt; margin-bottom: 0.6mm; }
+  .info-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1mm; white-space: nowrap; font-size: 6.8pt; margin-bottom: 0.6mm; width: 100%; }
   .info-row .voucher-no { flex-shrink: 0; white-space: nowrap; }
-  .info-row .family-id { flex-shrink: 0; white-space: nowrap; text-align: right; }
+  .info-row .family-id { flex-shrink: 0; white-space: nowrap; text-align: right; padding-right: 0.5mm; }
   .info-row2 { margin-bottom: 0.6mm; }
   .info strong { font-weight: 700; }
 
@@ -1329,24 +1329,30 @@ export default function CollectFeePage() {
     padding-top: 1.8mm;
     border-top: 1.2px dashed #000;
     text-align: center;
-    font-size: 5.7pt;
+    font-size: 5.8pt;
     font-weight: 400;
     line-height: 1.38;
     letter-spacing: 0;
     color: #000;
   }
   .dev-branding .dev-title {
-    margin: 0 0 0.5mm 0;
+    margin: 0 0 0.6mm 0;
     font-weight: 400;
   }
   .dev-branding .dev-title strong {
     font-weight: 700;
     letter-spacing: 0.1px;
   }
+  .dev-branding .dev-website {
+    margin: 0 0 0.4mm 0;
+    font-size: 7pt;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
   .dev-branding .dev-contact {
     margin: 0;
-    font-size: 5.3pt;
-    font-weight: 400;
+    font-size: 7.8pt;
+    font-weight: 700;
     letter-spacing: 0;
   }
 
@@ -1378,7 +1384,7 @@ export default function CollectFeePage() {
       width: 80mm !important;
       max-width: 80mm !important;
       margin: 0 !important;
-      padding: 1.5mm 4.8mm !important;
+      padding: 1.5mm 5.5mm !important;
       background: #fff !important;
       color: #000 !important;
       text-rendering: geometricPrecision !important;
@@ -1426,7 +1432,8 @@ export default function CollectFeePage() {
 
       <div class="dev-branding">
         <p class="dev-title">Software Designed &amp; Developed by <strong>FALCON SWIFT PVT. LTD.</strong></p>
-        <p class="dev-contact">Website: www.falconswift.online &bull; Contact: 03208624173, 03263392082</p>
+        <p class="dev-website">Website: www.falconswift.online</p>
+        <p class="dev-contact">Contact: 03208624173, 03263392082</p>
       </div>
     </div>
   </div>
