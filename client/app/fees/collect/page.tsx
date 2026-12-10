@@ -1233,7 +1233,7 @@ export default function CollectFeePage() {
         const schoolAddress = school.school_address || '83/M Madina Colony Vehari';
 
         const logoImgHtml = logoUrl
-            ? `<img src="${escStr(logoUrl)}" alt="Logo" style="width:16mm;height:16mm;max-width:100%;max-height:100%;object-fit:contain;display:block;" />`
+            ? `<img src="${escStr(logoUrl)}" alt="Logo" style="width:16mm;height:16mm;max-width:100%;max-height:100%;object-fit:contain;display:block;filter:grayscale(100%) contrast(180%);image-rendering:crisp-edges;" />`
             : '';
 
         const html = `<!DOCTYPE html>
@@ -1242,38 +1242,73 @@ export default function CollectFeePage() {
 <meta charset="UTF-8">
 <title>Fee Receipt</title>
 <style>
-  @page { size: 72mm auto; margin: 0; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; width: 66mm; max-width: 66mm; font-family: 'Times New Roman', Times, serif; color: #000; background: #fff; }
+  @page { size: 80mm auto; margin: 0; }
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  html {
+    margin: 0;
+    padding: 0;
+    width: 80mm;
+    max-width: 80mm;
+    background: #fff;
+  }
+  body {
+    margin: 0 auto;
+    padding: 1.5mm 4.8mm;
+    width: 80mm;
+    max-width: 80mm;
+    font-family: Arial, Tahoma, 'Segoe UI', sans-serif;
+    font-weight: 600;
+    color: #000;
+    background: #fff;
+    -webkit-font-smoothing: none;
+    text-rendering: optimizeSpeed;
+  }
   .voucher {
-    width: 100%; padding: 3mm 2.2mm; display: flex; flex-direction: column; box-sizing: border-box;
-    border: 2px solid #000; border-radius: 4mm; position: relative; background: #fff;
+    width: 100%;
+    padding: 2.8mm 2.4mm;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    border: 2px solid #000;
+    border-radius: 3.5mm;
+    position: relative;
+    background: #fff;
   }
   .voucher::before {
-    content: ""; position: absolute; inset: 2px; border: 1px solid #000; border-radius: 3.3mm; pointer-events: none;
+    content: "";
+    position: absolute;
+    inset: 2.5px;
+    border: 1.2px solid #000;
+    border-radius: 2.8mm;
+    pointer-events: none;
   }
 
-  .header { display: flex; align-items: center; gap: 2mm; margin-bottom: 2mm; }
+  .header { display: flex; align-items: center; gap: 2.2mm; margin-bottom: 2mm; }
   .logo-box { width: 16mm; height: 16mm; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
-  .logo-box.empty { border: 1.2px solid #000; border-radius: 2mm; }
-  .school-name { font-size: 11pt; font-weight: bold; line-height: 1.25; text-transform: uppercase; }
+  .logo-box.empty { border: 1.4px solid #000; border-radius: 2mm; }
+  .school-name { font-size: 10.5pt; font-weight: 800; line-height: 1.22; text-transform: uppercase; color: #000; }
 
-  .address-block { text-align: center; font-size: 8pt; margin-bottom: 1mm; line-height: 1.3; }
+  .address-block { text-align: center; font-size: 8pt; font-weight: 600; margin-bottom: 1.2mm; line-height: 1.32; color: #000; }
   .address-block p { margin: 0; }
-  hr { border: 0; border-top: 1px dashed #000; margin: 1.5mm 0; }
-  .voucher-title { text-align: center; font-size: 10.5pt; font-weight: bold; text-transform: uppercase; margin: 1mm 0; }
+  hr { border: 0; border-top: 1.5px dashed #000; margin: 1.5mm 0; }
+  .voucher-title { text-align: center; font-size: 10.5pt; font-weight: 800; text-transform: uppercase; margin: 1mm 0; letter-spacing: 0.4px; color: #000; }
 
-  .info { font-size: 8pt; margin-bottom: 2mm; line-height: 1.4; }
-  .info-row { display: flex; align-items: baseline; gap: 2mm; white-space: nowrap; margin-bottom: 0.5mm; }
+  .info { font-size: 8.2pt; font-weight: 600; margin-bottom: 2mm; line-height: 1.45; color: #000; }
+  .info-row { display: flex; align-items: baseline; gap: 2mm; white-space: nowrap; margin-bottom: 0.6mm; }
   .info-row .voucher-no { flex-shrink: 0; }
   .info-row .family-id { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
-  .info-row2 { margin-bottom: 0.5mm; }
+  .info-row2 { margin-bottom: 0.6mm; }
+  .info strong { font-weight: 800; }
 
-  .section-label { font-size: 9.5pt; font-weight: bold; margin: 3mm 0 1mm; }
+  .section-label { font-size: 9.2pt; font-weight: 800; margin: 2.8mm 0 1mm; color: #000; }
 
-  table { width: 100%; border-collapse: collapse; font-size: 8pt; margin-bottom: 3mm; table-layout: fixed; word-wrap: break-word; }
-  th, td { border: 1px solid #000; padding: 1.2mm 0.8mm; text-align: center; }
-  th { font-weight: bold; }
+  table { width: 100%; border-collapse: collapse; font-size: 8pt; font-weight: 600; margin-bottom: 2.8mm; table-layout: fixed; word-wrap: break-word; color: #000; }
+  th, td { border: 1.3px solid #000; padding: 1.2mm 1mm; text-align: center; color: #000; }
+  th { font-weight: 800; }
 
   .students th:nth-child(1), .students td:nth-child(1) { text-align: left; }
   .students th:nth-child(2), .students td:nth-child(2) { text-align: left; }
@@ -1281,36 +1316,39 @@ export default function CollectFeePage() {
   .details th:nth-child(1), .details td:nth-child(1) { width: 12%; }
   .details th:nth-child(2), .details td:nth-child(2) { text-align: left; }
   .details th:nth-child(3), .details td:nth-child(3) { text-align: right; }
-  .details tr.subtotal-row td { font-weight: bold; }
-  .details tr.divider-row td { font-weight: bold; border-top: 2px solid #000; }
-  .details tr.bold-row td { font-weight: bold; }
+  .details tr.subtotal-row td { font-weight: 800; }
+  .details tr.divider-row td { font-weight: 800; border-top: 2px solid #000; }
+  .details tr.bold-row td { font-weight: 800; }
   .details tr.divider-row td:first-child,
   .details tr.payment-row td:first-child,
   .details tr.bold-row td:first-child { text-align: left; }
 
-  .thank-you { text-align: center; font-size: 9.5pt; font-weight: bold; margin-top: 3mm; margin-bottom: 2mm; }
+  .thank-you { text-align: center; font-size: 9.5pt; font-weight: 800; margin-top: 2.8mm; margin-bottom: 2mm; color: #000; }
   .spacer { flex-grow: 1; }
 
   .dev-branding {
-    margin-top: 2.5mm;
+    margin-top: 2.2mm;
     padding-top: 1.8mm;
-    border-top: 0.8px dashed #000;
+    border-top: 1.2px dashed #000;
     text-align: center;
-    font-size: 5.7pt;
-    line-height: 1.35;
+    font-size: 6pt;
+    font-weight: 600;
+    line-height: 1.38;
     letter-spacing: 0;
+    color: #000;
   }
   .dev-branding .dev-title {
     margin: 0 0 0.5mm 0;
-    font-weight: normal;
+    font-weight: 600;
   }
   .dev-branding .dev-title strong {
-    font-weight: bold;
-    letter-spacing: 0.15px;
+    font-weight: 800;
+    letter-spacing: 0.1px;
   }
   .dev-branding .dev-contact {
     margin: 0;
-    font-size: 5.3pt;
+    font-size: 5.7pt;
+    font-weight: 600;
     letter-spacing: 0;
   }
 
@@ -1330,8 +1368,24 @@ export default function CollectFeePage() {
   .print-btn:hover { background: #333; }
 
   @media print {
-    @page { size: 72mm auto; margin: 0; }
-    html, body { width: 66mm !important; max-width: 66mm !important; margin: 0 !important; padding: 0 !important; background: #fff !important; }
+    @page { size: 80mm auto; margin: 0; }
+    html {
+      width: 80mm !important;
+      max-width: 80mm !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      background: #fff !important;
+    }
+    body {
+      width: 80mm !important;
+      max-width: 80mm !important;
+      margin: 0 !important;
+      padding: 1.5mm 4.8mm !important;
+      background: #fff !important;
+      color: #000 !important;
+      -webkit-font-smoothing: none !important;
+      text-rendering: optimizeSpeed !important;
+    }
     .no-print { display: none !important; }
   }
 </style>
@@ -1396,7 +1450,7 @@ export default function CollectFeePage() {
 </body>
 </html>`;
 
-        const w = window.open('', '_blank', 'width=420,height=680,toolbar=0,menubar=0,scrollbars=1');
+        const w = window.open('', '_blank', 'width=440,height=720,toolbar=0,menubar=0,scrollbars=1');
         if (w) {
             w.document.write(html);
             w.document.close();
