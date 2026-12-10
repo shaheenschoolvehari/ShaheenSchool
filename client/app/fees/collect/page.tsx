@@ -1233,7 +1233,7 @@ export default function CollectFeePage() {
         const schoolAddress = school.school_address || '83/M Madina Colony Vehari';
 
         const logoImgHtml = logoUrl
-            ? `<img src="${escStr(logoUrl)}" alt="Logo" style="width:16mm;height:16mm;max-width:100%;max-height:100%;object-fit:contain;display:block;filter:grayscale(100%) contrast(180%);image-rendering:crisp-edges;" />`
+            ? `<img src="${escStr(logoUrl)}" alt="Logo" style="width:16mm;height:16mm;max-width:100%;max-height:100%;object-fit:contain;display:block;" />`
             : '';
 
         const html = `<!DOCTYPE html>
@@ -1260,55 +1260,53 @@ export default function CollectFeePage() {
     padding: 1.5mm 4.8mm;
     width: 80mm;
     max-width: 80mm;
-    font-family: Arial, Tahoma, 'Segoe UI', sans-serif;
-    font-weight: 600;
+    font-family: Arial, Helvetica, sans-serif;
+    font-weight: 400;
     color: #000;
     background: #fff;
-    -webkit-font-smoothing: none;
-    text-rendering: optimizeSpeed;
+    text-rendering: geometricPrecision;
   }
   .voucher {
     width: 100%;
-    padding: 2.8mm 2.4mm;
-    display: flex;
-    flex-direction: column;
+    padding: 1.5px;
     box-sizing: border-box;
     border: 2px solid #000;
     border-radius: 3.5mm;
-    position: relative;
     background: #fff;
   }
-  .voucher::before {
-    content: "";
-    position: absolute;
-    inset: 2.5px;
+  .voucher-inner {
+    width: 100%;
+    padding: 2.4mm 2mm;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
     border: 1.2px solid #000;
     border-radius: 2.8mm;
-    pointer-events: none;
+    background: #fff;
   }
 
   .header { display: flex; align-items: center; gap: 2.2mm; margin-bottom: 2mm; }
   .logo-box { width: 16mm; height: 16mm; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
   .logo-box.empty { border: 1.4px solid #000; border-radius: 2mm; }
-  .school-name { font-size: 10.5pt; font-weight: 800; line-height: 1.22; text-transform: uppercase; color: #000; }
+  .school-name { font-size: 10.5pt; font-weight: 700; line-height: 1.22; text-transform: uppercase; color: #000; }
 
-  .address-block { text-align: center; font-size: 8pt; font-weight: 600; margin-bottom: 1.2mm; line-height: 1.32; color: #000; }
+  .address-block { text-align: center; font-size: 8pt; font-weight: 400; margin-bottom: 1.2mm; line-height: 1.32; color: #000; }
   .address-block p { margin: 0; }
   hr { border: 0; border-top: 1.5px dashed #000; margin: 1.5mm 0; }
-  .voucher-title { text-align: center; font-size: 10.5pt; font-weight: 800; text-transform: uppercase; margin: 1mm 0; letter-spacing: 0.4px; color: #000; }
+  .voucher-title { text-align: center; font-size: 10.5pt; font-weight: 700; text-transform: uppercase; margin: 1mm 0; letter-spacing: 0.4px; color: #000; }
 
-  .info { font-size: 8.2pt; font-weight: 600; margin-bottom: 2mm; line-height: 1.45; color: #000; }
-  .info-row { display: flex; align-items: baseline; gap: 2mm; white-space: nowrap; margin-bottom: 0.6mm; }
-  .info-row .voucher-no { flex-shrink: 0; }
-  .info-row .family-id { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+  .info { font-size: 8pt; font-weight: 400; margin-bottom: 2mm; line-height: 1.45; color: #000; }
+  .info-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1mm; white-space: nowrap; font-size: 7.4pt; margin-bottom: 0.6mm; }
+  .info-row .voucher-no { flex-shrink: 0; white-space: nowrap; }
+  .info-row .family-id { flex-shrink: 0; white-space: nowrap; text-align: right; }
   .info-row2 { margin-bottom: 0.6mm; }
-  .info strong { font-weight: 800; }
+  .info strong { font-weight: 700; }
 
-  .section-label { font-size: 9.2pt; font-weight: 800; margin: 2.8mm 0 1mm; color: #000; }
+  .section-label { font-size: 9pt; font-weight: 700; margin: 2.8mm 0 1mm; color: #000; }
 
-  table { width: 100%; border-collapse: collapse; font-size: 8pt; font-weight: 600; margin-bottom: 2.8mm; table-layout: fixed; word-wrap: break-word; color: #000; }
-  th, td { border: 1.3px solid #000; padding: 1.2mm 1mm; text-align: center; color: #000; }
-  th { font-weight: 800; }
+  table { width: 100%; border-collapse: collapse; font-size: 8pt; font-weight: 400; margin-bottom: 2.8mm; table-layout: fixed; word-wrap: break-word; color: #000; }
+  th, td { border: 1.3px solid #000; padding: 1.2mm 0.9mm; text-align: center; color: #000; }
+  th { font-weight: 700; }
 
   .students th:nth-child(1), .students td:nth-child(1) { text-align: left; }
   .students th:nth-child(2), .students td:nth-child(2) { text-align: left; }
@@ -1316,14 +1314,14 @@ export default function CollectFeePage() {
   .details th:nth-child(1), .details td:nth-child(1) { width: 12%; }
   .details th:nth-child(2), .details td:nth-child(2) { text-align: left; }
   .details th:nth-child(3), .details td:nth-child(3) { text-align: right; }
-  .details tr.subtotal-row td { font-weight: 800; }
-  .details tr.divider-row td { font-weight: 800; border-top: 2px solid #000; }
-  .details tr.bold-row td { font-weight: 800; }
+  .details tr.subtotal-row td { font-weight: 700; }
+  .details tr.divider-row td { font-weight: 700; border-top: 2px solid #000; }
+  .details tr.bold-row td { font-weight: 700; }
   .details tr.divider-row td:first-child,
   .details tr.payment-row td:first-child,
   .details tr.bold-row td:first-child { text-align: left; }
 
-  .thank-you { text-align: center; font-size: 9.5pt; font-weight: 800; margin-top: 2.8mm; margin-bottom: 2mm; color: #000; }
+  .thank-you { text-align: center; font-size: 9.5pt; font-weight: 700; margin-top: 2.8mm; margin-bottom: 2mm; color: #000; }
   .spacer { flex-grow: 1; }
 
   .dev-branding {
@@ -1331,24 +1329,24 @@ export default function CollectFeePage() {
     padding-top: 1.8mm;
     border-top: 1.2px dashed #000;
     text-align: center;
-    font-size: 6pt;
-    font-weight: 600;
+    font-size: 5.7pt;
+    font-weight: 400;
     line-height: 1.38;
     letter-spacing: 0;
     color: #000;
   }
   .dev-branding .dev-title {
     margin: 0 0 0.5mm 0;
-    font-weight: 600;
+    font-weight: 400;
   }
   .dev-branding .dev-title strong {
-    font-weight: 800;
+    font-weight: 700;
     letter-spacing: 0.1px;
   }
   .dev-branding .dev-contact {
     margin: 0;
-    font-size: 5.7pt;
-    font-weight: 600;
+    font-size: 5.3pt;
+    font-weight: 400;
     letter-spacing: 0;
   }
 
@@ -1383,8 +1381,7 @@ export default function CollectFeePage() {
       padding: 1.5mm 4.8mm !important;
       background: #fff !important;
       color: #000 !important;
-      -webkit-font-smoothing: none !important;
-      text-rendering: optimizeSpeed !important;
+      text-rendering: geometricPrecision !important;
     }
     .no-print { display: none !important; }
   }
@@ -1392,43 +1389,45 @@ export default function CollectFeePage() {
 </head>
 <body>
   <div class="voucher">
-    <div class="header">
-      <div class="logo-box${logoUrl ? '' : ' empty'}">
-        ${logoImgHtml}
+    <div class="voucher-inner">
+      <div class="header">
+        <div class="logo-box${logoUrl ? '' : ' empty'}">
+          ${logoImgHtml}
+        </div>
+        <div class="school-name">${schoolNameFormatted}</div>
       </div>
-      <div class="school-name">${schoolNameFormatted}</div>
-    </div>
-    <div class="address-block">
-      <p>${escStr(schoolAddress)}</p>
-      <p>${escStr(phones)}</p>
-    </div>
-    <hr><div class="voucher-title">Fee Receipt</div><hr>
-    <div class="info">
-      <div class="info-row">
-        <div class="voucher-no">Voucher No: <strong><u>${zeroPad(slip.slip_id)}</u></strong></div>
-        <div class="family-id">Family ID: <strong><u>${escStr(slip.family_id || '—')}</u></strong></div>
+      <div class="address-block">
+        <p>${escStr(schoolAddress)}</p>
+        <p>${escStr(phones)}</p>
       </div>
-      <div class="info-row2">Fee Submission Date: <strong><u>${fmtD(submissionDate)}</u></strong></div>
-    </div>
+      <hr><div class="voucher-title">Fee Receipt</div><hr>
+      <div class="info">
+        <div class="info-row">
+          <div class="voucher-no">Voucher No: <strong><u>${zeroPad(slip.slip_id)}</u></strong></div>
+          <div class="family-id">Family ID: <strong><u>${escStr(slip.family_id || '—')}</u></strong></div>
+        </div>
+        <div class="info-row2">Fee Submission Date: <strong><u>${fmtD(submissionDate)}</u></strong></div>
+      </div>
 
-    <div class="section-label">Students Details</div>
-    <table class="students">
-      <thead><tr><th>Student Name</th><th>Father Name</th><th>Class (Sec)</th></tr></thead>
-      <tbody>${studentRows}</tbody>
-    </table>
+      <div class="section-label">Students Details</div>
+      <table class="students">
+        <thead><tr><th>Student Name</th><th>Father Name</th><th>Class (Sec)</th></tr></thead>
+        <tbody>${studentRows}</tbody>
+      </table>
 
-    <div class="section-label">Fee Details</div>
-    <table class="details">
-      <thead><tr><th>Sr.#</th><th>Fee Description</th><th>Amount</th></tr></thead>
-      <tbody>${feeRows}</tbody>
-    </table>
+      <div class="section-label">Fee Details</div>
+      <table class="details">
+        <thead><tr><th>Sr.#</th><th>Fee Description</th><th>Amount</th></tr></thead>
+        <tbody>${feeRows}</tbody>
+      </table>
 
-    <div class="thank-you">Thank You</div>
-    <div class="spacer"></div>
+      <div class="thank-you">Thank You</div>
+      <div class="spacer"></div>
 
-    <div class="dev-branding">
-      <p class="dev-title">Software Designed &amp; Developed by <strong>FALCON SWIFT PVT. LTD.</strong></p>
-      <p class="dev-contact">Website: www.falconswift.online &bull; Contact: 03208624173, 03263392082</p>
+      <div class="dev-branding">
+        <p class="dev-title">Software Designed &amp; Developed by <strong>FALCON SWIFT PVT. LTD.</strong></p>
+        <p class="dev-contact">Website: www.falconswift.online &bull; Contact: 03208624173, 03263392082</p>
+      </div>
     </div>
   </div>
 
