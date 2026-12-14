@@ -1581,31 +1581,79 @@ router.delete('/holidays/:id', async (req, res) => {
 //  COORDINATOR & TEACHER CLASS ASSIGNMENTS
 // ═══════════════════════════════════════════════
 
-// GET /attendance/coordinators - List staff and their attendance assigned classes/sections
+// GET /attendance/coordinators - List staff (and custom-role user accounts) with their attendance assigned classes/sections
 router.get('/coordinators', async (req, res) => {
     try {
         const result = await pool.query(`
-            SELECT e.employee_id, e.first_name, e.last_name, e.designation, e.email, e.phone,
-                   d.department_name,
-                   COALESCE(
-                       json_agg(
-                           DISTINCT jsonb_build_object(
-                               'assignment_id', aca.id,
-                               'class_id', aca.class_id,
-                               'class_name', c.class_name,
-                               'section_id', aca.section_id,
-                               'section_name', s.section_name
-                           )
-                       ) FILTER (WHERE aca.id IS NOT NULL), '[]'
-                   ) AS assigned_sections
-            FROM employees e
-            LEFT JOIN departments d ON e.department_id = d.department_id
-            LEFT JOIN attendance_coordinator_assignments aca ON e.employee_id = aca.employee_id
-            LEFT JOIN classes c ON aca.class_id = c.class_id
-            LEFT JOIN sections s ON aca.section_id = s.section_id
-            WHERE e.status = 'Active'
-            GROUP BY e.employee_id, d.department_name
-            ORDER BY e.first_name ASC;
+            SELECT * FROM (
+                SELECT e.employee_id,
+                       u.id AS app_user_id,
+                       e.first_name,
+                       e.last_name,
+                       e.designation,
+                       r.role_name,
+                       COALESCE(r.is_custom, FALSE) AS is_custom_role,
+                       e.email,
+                       e.phone,
+                       d.department_name,
+                       COALESCE(
+                           json_agg(
+                               DISTINCT jsonb_build_object(
+                                   'assignment_id', aca.id,
+                                   'class_id', aca.class_id,
+                                   'class_name', c.class_name,
+                                   'section_id', aca.section_id,
+                                   'section_name', s.section_name
+                               )
+                           ) FILTER (WHERE aca.id IS NOT NULL), '[]'
+                       ) AS assigned_sections
+                FROM employees e
+                LEFT JOIN departments d ON e.department_id = d.department_id
+                LEFT JOIN LATERAL (
+                    SELECT au.id, au.role_id
+                    FROM app_users au
+                    WHERE au.id = e.app_user_id
+                       OR (e.app_user_id IS NULL AND e.email IS NOT NULL AND e.email <> '' AND LOWER(au.email) = LOWER(e.email))
+                    ORDER BY CASE WHEN au.id = e.app_user_id THEN 0 ELSE 1 END, au.id ASC
+                    LIMIT 1
+                ) u ON TRUE
+                LEFT JOIN app_roles r ON u.role_id = r.id
+                LEFT JOIN attendance_coordinator_assignments aca ON e.employee_id = aca.employee_id
+                LEFT JOIN classes c ON aca.class_id = c.class_id
+                LEFT JOIN sections s ON aca.section_id = s.section_id
+                WHERE e.status = 'Active'
+                GROUP BY e.employee_id, u.id, r.role_name, r.is_custom, d.department_name
+
+                UNION ALL
+
+                SELECT NULL::integer AS employee_id,
+                       u.id AS app_user_id,
+                       COALESCE(NULLIF(SPLIT_PART(TRIM(COALESCE(u.full_name, u.username, '')), ' ', 1), ''), u.username, 'User') AS first_name,
+                       CASE
+                           WHEN POSITION(' ' IN TRIM(COALESCE(u.full_name, ''))) > 0
+                           THEN TRIM(SUBSTRING(TRIM(u.full_name) FROM POSITION(' ' IN TRIM(u.full_name)) + 1))
+                           ELSE ''
+                       END AS last_name,
+                       COALESCE(r.role_name, 'Staff') AS designation,
+                       r.role_name,
+                       COALESCE(r.is_custom, FALSE) AS is_custom_role,
+                       u.email,
+                       NULL::varchar AS phone,
+                       NULL::varchar AS department_name,
+                       '[]'::json AS assigned_sections
+                FROM app_users u
+                LEFT JOIN app_roles r ON u.role_id = r.id
+                WHERE u.is_active = TRUE
+                  AND LOWER(COALESCE(r.role_name, '')) NOT IN ('student', 'parent', 'family')
+                  AND LOWER(COALESCE(r.dashboard_access, '')) NOT IN ('student', 'parent', 'family')
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM employees e2
+                      WHERE e2.app_user_id = u.id
+                         OR (e2.email IS NOT NULL AND e2.email <> '' AND u.email IS NOT NULL AND u.email <> '' AND LOWER(e2.email) = LOWER(u.email))
+                  )
+            ) combined
+            ORDER BY combined.first_name ASC, combined.last_name ASC;
         `);
 
         res.json(result.rows);
@@ -1616,17 +1664,64 @@ router.get('/coordinators', async (req, res) => {
 });
 
 // POST /attendance/coordinators/assign - Assign classes and sections to a coordinator/teacher
-// Body: { employee_id, assignments: [{ class_id, section_id }] }
+// Body: { employee_id, app_user_id?, assignments: [{ class_id, section_id }] }
 router.post('/coordinators/assign', async (req, res) => {
     const client = await pool.connect();
     try {
-        const { employee_id, assignments } = req.body;
-        const empId = parseUserId(employee_id);
-        if (!empId) {
-            return res.status(400).json({ error: 'Valid employee_id is required' });
-        }
+        const { employee_id, app_user_id, assignments } = req.body;
+        let empId = parseUserId(employee_id);
+        const appUserId = parseUserId(app_user_id);
 
         await client.query('BEGIN');
+
+        if (!empId && appUserId) {
+            const userRes = await client.query(
+                `SELECT u.id, u.username, u.full_name, u.email, r.role_name
+                 FROM app_users u
+                 LEFT JOIN app_roles r ON u.role_id = r.id
+                 WHERE u.id = $1`,
+                [appUserId]
+            );
+            if (userRes.rows.length === 0) {
+                await client.query('ROLLBACK');
+                return res.status(404).json({ error: 'User account not found' });
+            }
+            const u = userRes.rows[0];
+
+            const existingEmp = await client.query(
+                `SELECT employee_id FROM employees
+                 WHERE app_user_id = $1
+                    OR ($2::text IS NOT NULL AND $2 <> '' AND LOWER(email) = LOWER($2))
+                 LIMIT 1`,
+                [u.id, u.email || '']
+            );
+
+            if (existingEmp.rows.length > 0) {
+                empId = existingEmp.rows[0].employee_id;
+                await client.query(
+                    `UPDATE employees SET app_user_id = COALESCE(app_user_id, $1) WHERE employee_id = $2`,
+                    [u.id, empId]
+                );
+            } else {
+                const fullName = (u.full_name || u.username || 'Staff').trim();
+                const spaceIdx = fullName.indexOf(' ');
+                const firstName = spaceIdx > 0 ? fullName.slice(0, spaceIdx) : fullName;
+                const lastName = spaceIdx > 0 ? fullName.slice(spaceIdx + 1).trim() : '';
+
+                const insertedEmp = await client.query(
+                    `INSERT INTO employees (first_name, last_name, email, designation, app_user_id, status)
+                     VALUES ($1, $2, $3, $4, $5, 'Active')
+                     RETURNING employee_id`,
+                    [firstName, lastName, u.email || null, u.role_name || 'Staff', u.id]
+                );
+                empId = insertedEmp.rows[0].employee_id;
+            }
+        }
+
+        if (!empId) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({ error: 'Valid employee_id or app_user_id is required' });
+        }
 
         // Remove old assignments for this employee
         await client.query('DELETE FROM attendance_coordinator_assignments WHERE employee_id = $1', [empId]);

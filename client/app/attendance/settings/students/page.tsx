@@ -49,10 +49,13 @@ interface AssignedSection {
 }
 
 interface CoordinatorStaff {
-    employee_id: number;
+    employee_id: number | null;
+    app_user_id?: number | null;
     first_name: string;
     last_name: string;
     designation: string | null;
+    role_name?: string | null;
+    is_custom_role?: boolean;
     email: string | null;
     phone: string | null;
     department_name: string | null;
@@ -234,6 +237,7 @@ export default function StudentAttendanceSettingsPage() {
                 },
                 body: JSON.stringify({
                     employee_id: selectedCoordinator.employee_id,
+                    app_user_id: selectedCoordinator.app_user_id,
                     assignments: modalSelectedPairs
                 })
             });
@@ -315,9 +319,10 @@ export default function StudentAttendanceSettingsPage() {
     const filteredCoordinators = coordinators.filter(c => {
         const name = `${c.first_name || ''} ${c.last_name || ''}`.toLowerCase();
         const des = (c.designation || '').toLowerCase();
+        const role = (c.role_name || '').toLowerCase();
         const dep = (c.department_name || '').toLowerCase();
         const q = searchTerm.toLowerCase();
-        return name.includes(q) || des.includes(q) || dep.includes(q);
+        return name.includes(q) || des.includes(q) || role.includes(q) || dep.includes(q);
     });
 
     return (
@@ -415,7 +420,7 @@ export default function StudentAttendanceSettingsPage() {
                                         filteredCoordinators.map(c => {
                                             const assigned = c.assigned_sections || [];
                                             return (
-                                                <tr key={c.employee_id}>
+                                                <tr key={c.employee_id ? `emp-${c.employee_id}` : `usr-${c.app_user_id}`}>
                                                     <td>
                                                         <div className="d-flex align-items-center gap-2.5">
                                                             <div
@@ -431,16 +436,25 @@ export default function StudentAttendanceSettingsPage() {
                                                             </div>
                                                             <div>
                                                                 <div className="fw-bold text-dark">{c.first_name} {c.last_name || ''}</div>
-                                                                <div className="text-muted" style={{ fontSize: '0.75rem' }}>{c.email || c.phone || 'ID #' + c.employee_id}</div>
+                                                                <div className="text-muted" style={{ fontSize: '0.75rem' }}>{c.email || c.phone || (c.employee_id ? 'ID #' + c.employee_id : 'User #' + c.app_user_id)}</div>
                                                             </div>
                                                         </div>
                                                     </td>
                                                     <td>
-                                                        <span className="badge bg-light text-dark border">
-                                                            {c.designation || 'Staff'}
-                                                        </span>
-                                                        {c.department_name && (
-                                                            <div className="text-muted mt-0.5" style={{ fontSize: '0.72rem' }}>{c.department_name}</div>
+                                                        <div className="d-flex flex-wrap align-items-center gap-1">
+                                                            <span className="badge bg-light text-dark border">
+                                                                {c.role_name || c.designation || 'Staff'}
+                                                            </span>
+                                                            {c.is_custom_role && (
+                                                                <span className="badge rounded-pill" style={{ background: 'rgba(254, 127, 45, 0.14)', color: 'var(--accent-orange)', border: '1px solid rgba(254, 127, 45, 0.35)', fontSize: '0.68rem' }}>
+                                                                    Custom
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        {(c.department_name || (c.role_name && c.designation && c.designation.toLowerCase() !== c.role_name.toLowerCase())) && (
+                                                            <div className="text-muted mt-0.5" style={{ fontSize: '0.72rem' }}>
+                                                                {[c.role_name && c.designation && c.designation.toLowerCase() !== c.role_name.toLowerCase() ? c.designation : null, c.department_name].filter(Boolean).join(' • ')}
+                                                            </div>
                                                         )}
                                                     </td>
                                                     <td>
@@ -702,7 +716,7 @@ export default function StudentAttendanceSettingsPage() {
                                             }}
                                         >
                                             <i className="bi bi-person-badge-fill" style={{ color: 'var(--accent-orange)', fontSize: '0.76rem' }} />
-                                            <span style={{ color: 'var(--primary-dark)' }}>{selectedCoordinator.designation || selectedCoordinator.department_name || 'Staff Member'}</span>
+                                            <span style={{ color: 'var(--primary-dark)' }}>{selectedCoordinator.role_name || selectedCoordinator.designation || selectedCoordinator.department_name || 'Staff Member'}</span>
                                         </span>
                                     </div>
                                     <p className="small mb-0 mt-1 ms-4 ps-2" style={{ color: 'rgba(255, 255, 255, 0.92)' }}>
