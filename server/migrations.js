@@ -499,6 +499,12 @@ async function runEssentialMigrations() {
 
             CREATE INDEX IF NOT EXISTS idx_pending_fam_adj_lookup
             ON pending_family_adjustments (status, family_id, student_id);
+
+            -- Employee Attendance Recording Toggle (preserve historical records, exclude from future lists when disabled)
+            ALTER TABLE employees
+                ADD COLUMN IF NOT EXISTS record_attendance BOOLEAN NOT NULL DEFAULT TRUE;
+            ALTER TABLE employees
+                ADD COLUMN IF NOT EXISTS attendance_disabled_at DATE;
         `);
 
         const { syncAllSequences } = require('./utils/sequenceSync');

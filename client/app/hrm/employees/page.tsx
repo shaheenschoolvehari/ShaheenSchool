@@ -31,6 +31,8 @@ type Employee = {
     experience?: string;
     blood_group?: string;
     app_user_id?: number;
+    record_attendance?: boolean;
+    attendance_disabled_at?: string | null;
 };
 
 type Department = { department_id: number; department_name: string; };
@@ -58,7 +60,7 @@ export default function EmployeesPage() {
         department_id: '', joining_date: '', salary: '', address: '',
         gender: '', dob: '', marital_status: '', father_name: '',
         emergency_contact: '', qualification: '', experience: '', blood_group: '',
-        status: 'Active', username: '', password: '', role_id: ''
+        status: 'Active', record_attendance: true, username: '', password: '', role_id: ''
     });
 
     useEffect(() => {
@@ -87,7 +89,7 @@ export default function EmployeesPage() {
             department_id: '', joining_date: '', salary: '', address: '',
             gender: '', dob: '', marital_status: '', father_name: '',
             emergency_contact: '', qualification: '', experience: '', blood_group: '',
-            status: 'Active', username: '', password: '', role_id: ''
+            status: 'Active', record_attendance: true, username: '', password: '', role_id: ''
         });
         setIsSysUser(false);
         setModalMode('create');
@@ -124,6 +126,7 @@ export default function EmployeesPage() {
             experience: emp.experience || '',
             blood_group: emp.blood_group || '',
             status: emp.status || 'Active',
+            record_attendance: emp.record_attendance !== false,
             username: '', password: '', role_id: '',
             _has_user: emp.app_user_id ? 'yes' : ''
         } as any);
@@ -197,6 +200,39 @@ export default function EmployeesPage() {
             }
         } catch (err) {
             notify.error("Error updating status");
+        }
+    };
+
+    const handleToggleAttendance = async (emp: Employee) => {
+        const isCurrentlyOn = emp.record_attendance !== false;
+        const nextValue = !isCurrentlyOn;
+        const confirmMsg = isCurrentlyOn
+            ? `Turn OFF attendance recording for ${emp.first_name} ${emp.last_name}?\n\nPast attendance records will stay saved. From today onwards, they will not appear in the staff attendance list until turned back ON.`
+            : `Turn ON attendance recording for ${emp.first_name} ${emp.last_name}?\n\nThey will appear in the daily staff attendance list again.`;
+        if (!confirm(confirmMsg)) return;
+
+        try {
+            const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.com"}/hrm/employees/${emp.employee_id}/attendance-toggle`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ record_attendance: nextValue }),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setEmployees(prev => prev.map(e => e.employee_id === emp.employee_id
+                    ? { ...e, record_attendance: data.record_attendance, attendance_disabled_at: data.attendance_disabled_at }
+                    : e));
+                notify.success(
+                    data.record_attendance
+                        ? `Attendance turned ON for ${emp.first_name} ${emp.last_name}!`
+                        : `Attendance turned OFF for ${emp.first_name} ${emp.last_name} (past records saved)!`
+                );
+            } else {
+                const err = await res.json().catch(() => ({}));
+                notify.error(err.error || "Failed to update attendance setting");
+            }
+        } catch {
+            notify.error("Error updating attendance setting");
         }
     };
 
@@ -571,15 +607,16 @@ export default function EmployeesPage() {
                                     <th>Contact</th>
                                     <th>User Account</th>
                                     <th>Status</th>
+                                    <th>Attendance</th>
                                     <th className="text-end pe-4">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {loading ? (
-                                    <tr><td colSpan={7} className="text-center py-4">Loading...</td></tr>
+                                    <tr><td colSpan={8} className="text-center py-4">Loading...</td></tr>
                                 ) : filteredEmployees.length === 0 ? (
                                     <tr>
-                                        <td colSpan={7} className="text-center py-5 text-muted">
+                                        <td colSpan={8} className="text-center py-5 text-muted">
                                             <i className="bi bi-search fs-2 d-block mb-2 text-secondary opacity-50"></i>
                                             <div>{searchQuery ? `No employees found matching "${searchQuery}"` : 'No employees found.'}</div>
                                             {(searchQuery || statusFilter !== 'All') && (
@@ -610,6 +647,33 @@ export default function EmployeesPage() {
                                                 <span className={`badge ${(emp.status || '').trim().toLowerCase() === 'active' ? 'bg-success' : 'bg-secondary'}`}>
                                                     {emp.status || 'Active'}
                                                 </span>
+                                            </td>
+                                            <td>
+                                                <div className="d-flex flex-column align-items-start gap-1">
+                                                    {hasPermission('hrm', 'write') ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleToggleAttendance(emp)}
+                                                            className={`btn btn-sm py-0.5 px-2 rounded-pill fw-semibold d-inline-flex align-items-center gap-1 ${emp.record_attendance !== false ? 'btn-outline-success' : 'btn-outline-secondary'}`}
+                                                            style={{ fontSize: '0.73rem' }}
+                                                            title={emp.record_attendance !== false
+                                                                ? 'Click to turn OFF attendance recording (past records remain saved)'
+                                                                : 'Click to turn ON attendance recording'}
+                                                        >
+                                                            <i className={`bi ${emp.record_attendance !== false ? 'bi-toggle-on' : 'bi-toggle-off'}`}></i>
+                                                            <span>{emp.record_attendance !== false ? 'ON' : 'OFF'}</span>
+                                                        </button>
+                                                    ) : (
+                                                        <span className={`badge ${emp.record_attendance !== false ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary'}`}>
+                                                            {emp.record_attendance !== false ? 'ON' : 'OFF'}
+                                                        </span>
+                                                    )}
+                                                    {emp.record_attendance === false && emp.attendance_disabled_at && (
+                                                        <small className="text-muted" style={{ fontSize: '0.67rem' }}>
+                                                            Off: {String(emp.attendance_disabled_at).substring(0, 10)}
+                                                        </small>
+                                                    )}
+                                                </div>
                                             </td>
                                             <td className="text-end pe-4">
                                                 <Link href={`/hrm/employees/${emp.employee_id}`}>
@@ -799,6 +863,26 @@ export default function EmployeesPage() {
                                                         <option value="Active">Active</option>
                                                         <option value="Inactive">Inactive</option>
                                                     </select>
+                                                </div>
+                                            </div>
+
+                                            <div className="bg-light p-3 rounded border mb-3">
+                                                <div className="form-check form-switch mb-1">
+                                                    <input
+                                                        className="form-check-input"
+                                                        type="checkbox"
+                                                        id="recordAttendanceToggle"
+                                                        checked={formData.record_attendance !== false}
+                                                        onChange={e => setFormData({ ...formData, record_attendance: e.target.checked })}
+                                                    />
+                                                    <label className="form-check-label fw-bold" htmlFor="recordAttendanceToggle">
+                                                        Record Staff Attendance ({formData.record_attendance !== false ? 'ON' : 'OFF'})
+                                                    </label>
+                                                </div>
+                                                <div className="text-muted" style={{ fontSize: '0.78rem' }}>
+                                                    {formData.record_attendance !== false
+                                                        ? 'This staff member will appear in the daily staff attendance list.'
+                                                        : 'Attendance is turned OFF from today onwards. Past saved records will remain safe.'}
                                                 </div>
                                             </div>
 

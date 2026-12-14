@@ -79,6 +79,42 @@ export default function EmployeeProfile() {
         }
     };
 
+    const toggleAttendance = async () => {
+        if (!employee) return;
+        const isCurrentlyOn = employee.record_attendance !== false;
+        const nextValue = !isCurrentlyOn;
+        const confirmMsg = isCurrentlyOn
+            ? `Turn OFF attendance recording for ${employee.first_name} ${employee.last_name}?\n\nPast attendance records will stay saved. From today onwards, they will not appear in the staff attendance list until turned back ON.`
+            : `Turn ON attendance recording for ${employee.first_name} ${employee.last_name}?\n\nThey will appear in the daily staff attendance list again.`;
+        if (!confirm(confirmMsg)) return;
+
+        try {
+            const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.com"}/hrm/employees/${id}/attendance-toggle`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ record_attendance: nextValue }),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setEmployee((prev: any) => prev ? ({
+                    ...prev,
+                    record_attendance: data.record_attendance,
+                    attendance_disabled_at: data.attendance_disabled_at
+                }) : prev);
+                notify.success(
+                    data.record_attendance
+                        ? 'Attendance recording turned ON!'
+                        : 'Attendance recording turned OFF (past records preserved)!'
+                );
+            } else {
+                const err = await res.json().catch(() => ({}));
+                notify.error(err.error || 'Failed to update attendance setting');
+            }
+        } catch {
+            notify.error('Error updating attendance setting');
+        }
+    };
+
     const handleChangePassword = async () => {
         const newPwd = prompt('Enter new password for this employee:');
         if (!newPwd) return;
@@ -202,6 +238,21 @@ export default function EmployeeProfile() {
                                         <i className={`bi ${(employee.status || '').trim().toLowerCase() === 'active' ? 'bi-check-circle-fill' : 'bi-slash-circle-fill'} me-1.5`}></i>
                                         <span>{(employee.status || '').trim().toLowerCase() === 'active' ? 'Active' : 'Inactive'}</span>
                                     </span>
+                                    {employee.record_attendance === false && (
+                                        <span
+                                            className="badge d-inline-flex align-items-center bg-warning text-dark shadow-sm"
+                                            style={{
+                                                fontSize: '0.82rem',
+                                                fontWeight: 600,
+                                                padding: '0.45rem 0.85rem',
+                                                borderRadius: '8px',
+                                                border: '1px solid rgba(255, 255, 255, 0.35)'
+                                            }}
+                                        >
+                                            <i className="bi bi-calendar-x me-1.5"></i>
+                                            <span>Attendance Off{employee.attendance_disabled_at ? ` (since ${String(employee.attendance_disabled_at).substring(0, 10)})` : ''}</span>
+                                        </span>
+                                    )}
                                 </div>
                             </div>
                         </div>
@@ -264,6 +315,15 @@ export default function EmployeeProfile() {
                                         <i className={`bi ${(employee.status || '').trim().toLowerCase() === 'active' ? 'bi-slash-circle' : 'bi-check-circle'} me-2`}></i>
                                         {(employee.status || '').trim().toLowerCase() === 'active' ? 'Deactivate / Resign' : 'Re-Activate / Join'}
                                     </button>
+                                    {hasPermission('hrm', 'write') && (
+                                        <button
+                                            className={`btn ${employee.record_attendance !== false ? 'btn-outline-secondary' : 'btn-outline-success'} fw-medium`}
+                                            onClick={toggleAttendance}
+                                        >
+                                            <i className={`bi ${employee.record_attendance !== false ? 'bi-toggle-on text-success' : 'bi-toggle-off'} me-2`}></i>
+                                            {employee.record_attendance !== false ? 'Turn Off Attendance' : 'Turn On Attendance'}
+                                        </button>
+                                    )}
                                 </div>
                             </div>
                         </div>

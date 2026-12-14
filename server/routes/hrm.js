@@ -86,9 +86,16 @@ router.post('/employees', async (req, res) => {
             department_id, joining_date, salary, address,
             gender, dob, marital_status, father_name,
             emergency_contact, qualification, experience, blood_group,
+            record_attendance, // boolean, defaults to true
             create_system_user, // boolean
             username, password, role_id // optional
         } = req.body;
+
+        const recordAttendance = record_attendance === undefined || record_attendance === null
+            ? true
+            : Boolean(record_attendance);
+        const todayPKT = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' });
+        const attendanceDisabledAt = recordAttendance ? null : todayPKT;
 
         let app_user_id = null;
 
@@ -117,13 +124,15 @@ router.post('/employees', async (req, res) => {
                 first_name, last_name, email, phone, cnic, designation, 
                 department_id, joining_date, salary, address, app_user_id,
                 gender, dob, marital_status, father_name,
-                emergency_contact, qualification, experience, blood_group
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING *`,
+                emergency_contact, qualification, experience, blood_group,
+                record_attendance, attendance_disabled_at
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING *`,
             [
                 first_name, last_name, email, phone, cnic, designation,
                 department_id, joining_date, salary, address, app_user_id,
                 gender, dob, marital_status, father_name, 
-                emergency_contact, qualification, experience, blood_group
+                emergency_contact, qualification, experience, blood_group,
+                recordAttendance, attendanceDisabledAt
             ]
         );
 
@@ -191,6 +200,54 @@ router.patch('/employees/:id/status', async (req, res) => {
     }
 });
 
+// Toggle Employee Attendance Recording (preserves all historical attendance records)
+router.patch('/employees/:id/attendance-toggle', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { record_attendance } = req.body;
+        if (typeof record_attendance !== 'boolean') {
+            return res.status(400).json({ error: "record_attendance (boolean) is required" });
+        }
+
+        const todayPKT = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' });
+
+        const result = record_attendance
+            ? await pool.query(
+                `UPDATE employees
+                 SET record_attendance = TRUE,
+                     attendance_disabled_at = NULL
+                 WHERE employee_id = $1
+                 RETURNING employee_id, record_attendance, attendance_disabled_at`,
+                [id]
+            )
+            : await pool.query(
+                `UPDATE employees
+                 SET record_attendance = FALSE,
+                     attendance_disabled_at = COALESCE(attendance_disabled_at, $2::date)
+                 WHERE employee_id = $1
+                 RETURNING employee_id, record_attendance, attendance_disabled_at`,
+                [id, todayPKT]
+            );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({ error: "Employee not found" });
+        }
+
+        const emp = result.rows[0];
+        res.json({
+            message: emp.record_attendance
+                ? "Attendance recording enabled for this staff member"
+                : "Attendance recording disabled from today onwards (past records preserved)",
+            employee_id: emp.employee_id,
+            record_attendance: emp.record_attendance,
+            attendance_disabled_at: emp.attendance_disabled_at
+        });
+    } catch (err) {
+        console.error("Error toggling employee attendance:", err.message);
+        res.status(500).json({ error: "Server Error" });
+    }
+});
+
 // Delete Employee (and optionally unlink user?)
 router.delete('/employees/:id', async (req, res) => {
     try {
@@ -214,15 +271,25 @@ router.put('/employees/:id', async (req, res) => {
             department_id, joining_date, salary, address,
             gender, dob, marital_status, father_name,
             emergency_contact, qualification, experience, blood_group,
-            status, create_system_user, username, password, role_id
+            status, record_attendance, create_system_user, username, password, role_id
         } = req.body;
 
         // Check if employee already has a system user
-        const empCheck = await client.query("SELECT app_user_id, status FROM employees WHERE employee_id = $1", [id]);
+        const empCheck = await client.query(
+            "SELECT app_user_id, status, record_attendance, attendance_disabled_at FROM employees WHERE employee_id = $1",
+            [id]
+        );
         if (empCheck.rows.length === 0) return res.status(404).json({ error: 'Employee not found' });
 
         let app_user_id = empCheck.rows[0].app_user_id; // keep existing
         const empStatus = status ? (status.trim().toLowerCase() === 'active' ? 'Active' : 'Inactive') : empCheck.rows[0].status;
+        const todayPKT = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' });
+        const nextRecordAttendance = typeof record_attendance === 'boolean'
+            ? record_attendance
+            : (empCheck.rows[0].record_attendance !== false);
+        const nextAttendanceDisabledAt = nextRecordAttendance
+            ? null
+            : (empCheck.rows[0].attendance_disabled_at || todayPKT);
         let setUserCol = '';
 
         // Only create a system user if:
@@ -255,12 +322,14 @@ router.put('/employees/:id', async (req, res) => {
                     designation=$6, department_id=$7, joining_date=$8, salary=$9,
                     address=$10, gender=$11, dob=$12, marital_status=$13,
                     father_name=$14, emergency_contact=$15, qualification=$16,
-                    experience=$17, blood_group=$18, app_user_id=$19, status=$20
-                WHERE employee_id=$21`,
+                    experience=$17, blood_group=$18, app_user_id=$19, status=$20,
+                    record_attendance=$21, attendance_disabled_at=$22
+                WHERE employee_id=$23`,
                 [first_name, last_name, email, phone, cnic, designation,
                  department_id, joining_date, salary, address, gender, dob,
                  marital_status, father_name, emergency_contact, qualification,
-                 experience, blood_group, app_user_id, empStatus, id]
+                 experience, blood_group, app_user_id, empStatus,
+                 nextRecordAttendance, nextAttendanceDisabledAt, id]
             );
         } else {
             await client.query(`
@@ -269,12 +338,14 @@ router.put('/employees/:id', async (req, res) => {
                     designation=$6, department_id=$7, joining_date=$8, salary=$9,
                     address=$10, gender=$11, dob=$12, marital_status=$13,
                     father_name=$14, emergency_contact=$15, qualification=$16,
-                    experience=$17, blood_group=$18, status=$19
-                WHERE employee_id=$20`,
+                    experience=$17, blood_group=$18, status=$19,
+                    record_attendance=$20, attendance_disabled_at=$21
+                WHERE employee_id=$22`,
                 [first_name, last_name, email, phone, cnic, designation,
                  department_id, joining_date, salary, address, gender, dob,
                  marital_status, father_name, emergency_contact, qualification,
-                 experience, blood_group, empStatus, id]
+                 experience, blood_group, empStatus,
+                 nextRecordAttendance, nextAttendanceDisabledAt, id]
             );
         }
 

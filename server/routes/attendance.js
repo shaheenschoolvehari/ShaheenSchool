@@ -769,7 +769,12 @@ router.get('/staff/daily', async (req, res) => {
         const { date, department_id, session_type = 'in', academic_year_id } = req.query;
         if (!date) return res.status(400).json({ error: 'date required' });
 
-        let whereClause = 'WHERE e.status = $2';
+        let whereClause = `WHERE e.status = $2
+            AND (
+                sa.attendance_id IS NOT NULL
+                OR COALESCE(e.record_attendance, TRUE) = TRUE
+                OR (e.attendance_disabled_at IS NOT NULL AND $1::date < e.attendance_disabled_at)
+            )`;
         const params = [date, 'Active'];
         if (department_id) {
             params.push(department_id);
@@ -778,6 +783,7 @@ router.get('/staff/daily', async (req, res) => {
 
         const result = await pool.query(
             `SELECT e.employee_id, e.first_name, e.last_name, e.designation, e.status as employee_status, e.app_user_id,
+                    COALESCE(e.record_attendance, TRUE) as record_attendance, e.attendance_disabled_at,
                     d.department_name, d.department_id,
                     sa.attendance_id, sa.status, sa.check_in_time, sa.check_out_time, sa.remarks, sa.attendance_date,
                     sa.in_verified, sa.out_verified, sa.in_verification_mode, sa.out_verification_mode,
@@ -1086,6 +1092,25 @@ router.post('/staff/daily', async (req, res) => {
             const empId = parseUserId(r.employee_id);
             if (!empId) continue;
 
+            // Skip marking new attendance for staff whose attendance recording is disabled from attendance_disabled_at onwards
+            const eligRes = await client.query(
+                `SELECT COALESCE(e.record_attendance, TRUE) AS record_attendance,
+                        (e.attendance_disabled_at IS NULL OR $2::date >= e.attendance_disabled_at) AS is_on_or_after_disable,
+                        EXISTS (
+                            SELECT 1 FROM staff_attendance sa_ex
+                            WHERE sa_ex.employee_id = e.employee_id AND sa_ex.attendance_date = $2::date
+                        ) AS has_existing
+                 FROM employees e
+                 WHERE e.employee_id = $1`,
+                [empId, date]
+            );
+            if (eligRes.rows.length > 0) {
+                const { record_attendance, is_on_or_after_disable, has_existing } = eligRes.rows[0];
+                if (!record_attendance && !has_existing && is_on_or_after_disable) {
+                    continue;
+                }
+            }
+
             let status = r.status || 'Absent';
             let checkIn = r.check_in_time || null;
             let checkOut = r.check_out_time || null;
@@ -1169,12 +1194,21 @@ router.get('/staff/history', async (req, res) => {
 
         if (!targetMonth || !targetYearNum) return res.status(400).json({ error: 'month and year required' });
 
-        let empWhere = `WHERE e.status = 'Active'`;
-        const empParams = [];
-        if (department_id) { empParams.push(department_id); empWhere += ` AND e.department_id = $1`; }
+        let empWhere = `WHERE (
+            (e.status = 'Active' AND COALESCE(e.record_attendance, TRUE) = TRUE)
+            OR EXISTS (
+                SELECT 1 FROM staff_attendance sa2
+                WHERE sa2.employee_id = e.employee_id
+                  AND EXTRACT(MONTH FROM sa2.attendance_date) = $1
+                  AND EXTRACT(YEAR FROM sa2.attendance_date) = $2
+            )
+        )`;
+        const empParams = [targetMonth, targetYearNum];
+        if (department_id) { empParams.push(department_id); empWhere += ` AND e.department_id = $3`; }
 
         const employees = await pool.query(
             `SELECT e.employee_id, e.first_name, e.last_name, e.designation,
+                    COALESCE(e.record_attendance, TRUE) as record_attendance, e.attendance_disabled_at,
                     d.department_name, d.department_id
              FROM employees e LEFT JOIN departments d ON e.department_id = d.department_id
              ${empWhere}
