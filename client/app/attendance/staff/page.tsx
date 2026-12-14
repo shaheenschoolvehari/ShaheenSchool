@@ -74,6 +74,8 @@ export default function StaffAttendancePage() {
     const [statuses, setStatuses] = useState<Record<number, StatusType>>({});
     const [remarks, setRemarks] = useState<Record<number, string>>({});
     const [lockedIds, setLockedIds] = useState<Set<number>>(new Set());
+    const [savedIds, setSavedIds] = useState<Set<number>>(new Set());
+    const [savingRowId, setSavingRowId] = useState<number | null>(null);
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [holidayInfo, setHolidayInfo] = useState<HolidayInfo | null>(null);
@@ -82,6 +84,10 @@ export default function StaffAttendancePage() {
     const [selectedYearId, setSelectedYearId] = useState<string>('');
 
     const { hasPermission, user } = useAuth();
+    const roleNameLower = (user?.role_name || '').trim().toLowerCase();
+    const canEditLocked =
+        (user?.role_level || 0) >= 95 ||
+        ['administrator', 'administrative', 'admin', 'principal'].includes(roleNameLower);
 
     const API = (process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.com").replace(/\/+$/, '');
 
@@ -138,18 +144,21 @@ export default function StaffAttendancePage() {
             const st: Record<number, StatusType> = {};
             const rm: Record<number, string> = {};
             const locked = new Set<number>();
+            const saved = new Set<number>();
 
             records.forEach((e: StaffRow) => {
                 st[e.employee_id] = (e.status as StatusType) || 'Absent';
                 rm[e.employee_id] = e.remarks || '';
                 if (e.attendance_id !== null) {
                     locked.add(e.employee_id);
+                    saved.add(e.employee_id);
                 }
             });
 
             setStatuses(st);
             setRemarks(rm);
             setLockedIds(locked);
+            setSavedIds(saved);
         } catch {
             notify.error('Server error loading staff attendance');
         }
@@ -161,13 +170,72 @@ export default function StaffAttendancePage() {
         loadAttendance();
     }, [loadAttendance]);
 
-    const toggleLock = (empId: number) => {
-        setLockedIds(prev => {
-            const next = new Set(prev);
-            if (next.has(empId)) next.delete(empId);
-            else next.add(empId);
-            return next;
-        });
+    const toggleLock = async (empId: number) => {
+        if (holidayInfo?.is_holiday || saving || savingRowId === empId) return;
+
+        // Already locked: ONLY Administrator or Principal may unlock
+        if (lockedIds.has(empId)) {
+            if (!canEditLocked) {
+                notify.warning('Attendance is locked. Only Administrator or Principal can unlock it.');
+                return;
+            }
+            setLockedIds(prev => {
+                const next = new Set(prev);
+                next.delete(empId);
+                return next;
+            });
+            return;
+        }
+
+        // Unlocked -> save this staff member's attendance & lock immediately
+        if (!hasPermission('attendance', 'write')) {
+            notify.warning('You do not have permission to mark staff attendance.');
+            return;
+        }
+
+        setSavingRowId(empId);
+        try {
+            const res = await fetch(`${API}/attendance/staff/daily`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    date,
+                    records: [{
+                        employee_id: empId,
+                        status: statuses[empId] || 'Absent',
+                        remarks: remarks[empId] || ''
+                    }],
+                    academic_year_id: selectedYearId ? Number(selectedYearId) : activeYear?.id,
+                    user_id: user?.id
+                })
+            });
+            const data = await res.json();
+            if (res.ok) {
+                setLockedIds(prev => {
+                    const next = new Set(prev);
+                    next.add(empId);
+                    return next;
+                });
+                setSavedIds(prev => {
+                    const next = new Set(prev);
+                    next.add(empId);
+                    return next;
+                });
+                notify.success('Attendance saved & locked!');
+            } else {
+                notify.error(data.error || 'Failed to save & lock attendance');
+            }
+        } catch {
+            notify.error('Network or server error while locking attendance');
+        } finally {
+            setSavingRowId(null);
+        }
+    };
+
+    const unlockAllForEdit = () => {
+        if (!canEditLocked || holidayInfo?.is_holiday || saving) return;
+        setLockedIds(new Set());
+        notify.success('All rows unlocked for editing.');
     };
 
     const markAll = (status: StatusType) => {
@@ -185,9 +253,16 @@ export default function StaffAttendancePage() {
 
     const saveAttendance = async () => {
         if (!date || staff.length === 0 || holidayInfo?.is_holiday) return;
+        const rowsToSave = staff.filter(e => !savedIds.has(e.employee_id) || !lockedIds.has(e.employee_id));
+        if (rowsToSave.length === 0) {
+            notify.warning(canEditLocked
+                ? 'All records are locked. Unlock a row first to edit.'
+                : 'Attendance is already saved and locked.');
+            return;
+        }
         setSaving(true);
         try {
-            const payload = staff.map(e => ({
+            const payload = rowsToSave.map(e => ({
                 employee_id: e.employee_id,
                 status: statuses[e.employee_id] || 'Absent',
                 remarks: remarks[e.employee_id] || ''
@@ -207,9 +282,9 @@ export default function StaffAttendancePage() {
             const data = await res.json();
             if (res.ok) {
                 notify.success(data.message || 'Staff attendance saved successfully!');
-                const locked = new Set<number>();
-                staff.forEach(e => locked.add(e.employee_id));
-                setLockedIds(locked);
+                const allIds = new Set<number>(staff.map(e => e.employee_id));
+                setLockedIds(allIds);
+                setSavedIds(allIds);
             } else {
                 notify.error(data.error || 'Failed to save staff attendance');
             }
@@ -241,6 +316,8 @@ export default function StaffAttendancePage() {
 
     const total = staff.length;
     const unlockedCount = staff.filter(e => !lockedIds.has(e.employee_id)).length;
+    const pendingSaveCount = staff.filter(e => !savedIds.has(e.employee_id) || !lockedIds.has(e.employee_id)).length;
+    const isAllLocked = staff.length > 0 && pendingSaveCount === 0;
     const isSessionClosed = activeYear && activeYear.status !== 'active' && !activeYear.is_active;
 
     return (
@@ -285,18 +362,32 @@ export default function StaffAttendancePage() {
                             <button
                                 key={s}
                                 onClick={() => markAll(s)}
-                                disabled={saving}
+                                disabled={saving || unlockedCount === 0}
                                 className="btn btn-sm fw-semibold shadow-sm"
                                 style={{
                                     background: S_BG[s],
                                     border: `1.5px solid ${S_COLOR[s]}`,
                                     color: S_COLOR[s],
                                     borderRadius: 8,
-                                    fontSize: '0.78rem'
+                                    fontSize: '0.78rem',
+                                    opacity: (saving || unlockedCount === 0) ? 0.5 : 1,
+                                    cursor: (saving || unlockedCount === 0) ? 'not-allowed' : 'pointer'
                                 }}>
                                 <i className={`bi ${S_ICON[s]} me-1`} />All {s}
                             </button>
                         ))}
+                        {canEditLocked && unlockedCount === 0 && (
+                            <button
+                                type="button"
+                                onClick={unlockAllForEdit}
+                                disabled={saving}
+                                className="btn btn-sm btn-outline-warning fw-semibold shadow-sm"
+                                style={{ borderRadius: 8, fontSize: '0.78rem' }}
+                                title="Only Administrator or Principal can unlock saved attendance"
+                            >
+                                <i className="bi bi-unlock-fill me-1" />Unlock to Edit
+                            </button>
+                        )}
                     </div>
                 )}
             </div>
@@ -447,9 +538,20 @@ export default function StaffAttendancePage() {
                                 {members.map((e, idx) => {
                                     const cur = statuses[e.employee_id] || 'Absent';
                                     const isRowLocked = lockedIds.has(e.employee_id) || Boolean(holidayInfo?.is_holiday);
+                                    const isLockBtnDisabled =
+                                        Boolean(holidayInfo?.is_holiday) ||
+                                        saving ||
+                                        savingRowId === e.employee_id ||
+                                        (lockedIds.has(e.employee_id) && !canEditLocked);
 
                                     return (
-                                        <tr key={e.employee_id} style={{ borderLeft: `3px solid ${S_COLOR[cur]}` }}>
+                                        <tr
+                                            key={e.employee_id}
+                                            style={{
+                                                borderLeft: `3px solid ${isRowLocked && !holidayInfo?.is_holiday ? '#9ca3af' : S_COLOR[cur]}`,
+                                                background: isRowLocked && !holidayInfo?.is_holiday ? '#f3f4f6' : undefined
+                                            }}
+                                        >
                                             <td className="ps-3 ps-md-4 text-muted small">{idx + 1}</td>
                                             <td>
                                                 <div className="d-flex align-items-center gap-2.5">
@@ -527,19 +629,26 @@ export default function StaffAttendancePage() {
                                                 <button
                                                     type="button"
                                                     onClick={() => toggleLock(e.employee_id)}
-                                                    title={lockedIds.has(e.employee_id) ? 'Click to unlock' : 'Click to lock'}
-                                                    disabled={Boolean(holidayInfo?.is_holiday)}
+                                                    title={lockedIds.has(e.employee_id)
+                                                        ? (canEditLocked ? 'Click to unlock & edit' : 'Locked — Only Administrator or Principal can unlock')
+                                                        : 'Click to save & lock'}
+                                                    disabled={isLockBtnDisabled}
                                                     className="btn btn-sm d-inline-flex align-items-center justify-content-center"
                                                     style={{
                                                         width: 32,
                                                         height: 32,
                                                         borderRadius: 8,
-                                                        border: `1.5px solid ${lockedIds.has(e.employee_id) ? '#e13232' : '#dee2e6'}`,
-                                                        background: lockedIds.has(e.employee_id) ? '#fde8e8' : '#f8f9fa',
-                                                        color: lockedIds.has(e.employee_id) ? '#e13232' : '#adb5bd',
+                                                        border: `1.5px solid ${lockedIds.has(e.employee_id) ? (canEditLocked ? '#e13232' : '#94a3b8') : '#dee2e6'}`,
+                                                        background: lockedIds.has(e.employee_id) ? (canEditLocked ? '#fde8e8' : '#e2e8f0') : '#f8f9fa',
+                                                        color: lockedIds.has(e.employee_id) ? (canEditLocked ? '#e13232' : '#64748b') : '#6c757d',
+                                                        cursor: isLockBtnDisabled ? 'not-allowed' : 'pointer',
                                                         transition: 'all 0.15s'
                                                     }}>
-                                                    <i className={`bi ${lockedIds.has(e.employee_id) ? 'bi-lock-fill' : 'bi-unlock'}`} style={{ fontSize: '0.85rem' }} />
+                                                    {savingRowId === e.employee_id ? (
+                                                        <span className="spinner-border spinner-border-sm" />
+                                                    ) : (
+                                                        <i className={`bi ${lockedIds.has(e.employee_id) ? 'bi-lock-fill' : 'bi-unlock'}`} style={{ fontSize: '0.85rem' }} />
+                                                    )}
                                                 </button>
                                             </td>
                                         </tr>
@@ -569,24 +678,38 @@ export default function StaffAttendancePage() {
                         </div>
 
                         {hasPermission('attendance', 'write') && (
-                            <button
-                                className="btn fw-bold px-4 rounded-3 text-white"
-                                onClick={saveAttendance}
-                                disabled={saving || Boolean(holidayInfo?.is_holiday)}
-                                style={{
-                                    background: holidayInfo?.is_holiday ? '#adb5bd' : 'var(--accent-orange)',
-                                    border: 'none',
-                                    boxShadow: holidayInfo?.is_holiday ? 'none' : '0 4px 14px rgba(254,127,45,0.4)',
-                                    cursor: holidayInfo?.is_holiday ? 'not-allowed' : 'pointer'
-                                }}>
-                                {saving ? (
-                                    <><span className="spinner-border spinner-border-sm me-2" />Saving...</>
-                                ) : holidayInfo?.is_holiday ? (
-                                    <><i className="bi bi-calendar-check-fill me-2" />Holiday Attendance Exempt</>
-                                ) : (
-                                    <><i className="bi bi-cloud-check-fill me-2" />Save Attendance ({total})</>
+                            <div className="d-flex align-items-center gap-2">
+                                {canEditLocked && isAllLocked && !holidayInfo?.is_holiday && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-outline-warning fw-bold px-3 rounded-3"
+                                        onClick={unlockAllForEdit}
+                                        disabled={saving}
+                                    >
+                                        <i className="bi bi-unlock-fill me-1.5" />Unlock to Edit
+                                    </button>
                                 )}
-                            </button>
+                                <button
+                                    className="btn fw-bold px-4 rounded-3 text-white"
+                                    onClick={saveAttendance}
+                                    disabled={saving || isAllLocked || Boolean(holidayInfo?.is_holiday)}
+                                    style={{
+                                        background: (holidayInfo?.is_holiday || isAllLocked || saving) ? '#adb5bd' : 'var(--accent-orange)',
+                                        border: 'none',
+                                        boxShadow: (holidayInfo?.is_holiday || isAllLocked || saving) ? 'none' : '0 4px 14px rgba(254,127,45,0.4)',
+                                        cursor: (holidayInfo?.is_holiday || isAllLocked || saving) ? 'not-allowed' : 'pointer'
+                                    }}>
+                                    {saving ? (
+                                        <><span className="spinner-border spinner-border-sm me-2" />Saving...</>
+                                    ) : holidayInfo?.is_holiday ? (
+                                        <><i className="bi bi-calendar-check-fill me-2" />Holiday Attendance Exempt</>
+                                    ) : isAllLocked ? (
+                                        <><i className="bi bi-lock-fill me-2" />Locked</>
+                                    ) : (
+                                        <><i className="bi bi-cloud-check-fill me-2" />Save Attendance ({pendingSaveCount})</>
+                                    )}
+                                </button>
+                            </div>
                         )}
                     </div>
                 </div>

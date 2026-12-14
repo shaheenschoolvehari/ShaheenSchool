@@ -123,6 +123,14 @@ async function getUserContext(client, userId, employeeIdParam = null) {
     };
 }
 
+// Strict check: only Administrator or Principal can unlock/edit already-saved attendance
+function isAdminOrPrincipalUser(ctx) {
+    if (!ctx || !ctx.user) return false;
+    const roleLevel = Number(ctx.user.role_level || 0);
+    const roleName = String(ctx.user.role_name || '').trim().toLowerCase();
+    return roleLevel >= 95 || ['administrator', 'administrative', 'admin', 'principal'].includes(roleName);
+}
+
 async function canUserAccessClassAttendance(client, ctx, classId, sectionId) {
     if (ctx.isAdmin || ctx.isSupervisor) return true;
     if (!ctx.employeeId) return false;
@@ -410,6 +418,19 @@ router.post('/students/daily', async (req, res) => {
             if (!validSet.has(studentId)) {
                 return res.status(400).json({ error: `Student ${studentId} does not belong to selected class/section or is not active` });
             }
+        }
+
+        // Enforce lock: once class/section attendance is saved for a date, only Administrator or Principal can edit
+        const existingAttRes = await client.query(
+            `SELECT COUNT(*)::int AS cnt
+             FROM student_attendance
+             WHERE attendance_date = $1 AND student_id = ANY($2::int[])`,
+            [date, studentIds]
+        );
+        if ((existingAttRes.rows[0]?.cnt || 0) > 0 && !isAdminOrPrincipalUser(ctx)) {
+            return res.status(403).json({
+                error: 'Attendance for this class/section is already saved and locked. Only Administrator or Principal can edit it.'
+            });
         }
 
         let yearId = parseUserId(req.body.academic_year_id);
@@ -1074,6 +1095,8 @@ router.post('/staff/daily', async (req, res) => {
         }
 
         const markedById = parseUserId(user_id);
+        const userCtx = markedById ? await getUserContext(client, markedById, null) : null;
+        const canEditExisting = Boolean(userCtx && !userCtx.error && isAdminOrPrincipalUser(userCtx));
 
         // Fetch settings for late/early calculations
         const setRes = await client.query('SELECT * FROM attendance_settings WHERE id = 1');
@@ -1088,6 +1111,7 @@ router.post('/staff/daily', async (req, res) => {
 
         await client.query('BEGIN');
         let saved = 0;
+        let skippedExisting = 0;
         for (const r of records) {
             const empId = parseUserId(r.employee_id);
             if (!empId) continue;
@@ -1107,6 +1131,10 @@ router.post('/staff/daily', async (req, res) => {
             if (eligRes.rows.length > 0) {
                 const { record_attendance, is_on_or_after_disable, has_existing } = eligRes.rows[0];
                 if (!record_attendance && !has_existing && is_on_or_after_disable) {
+                    continue;
+                }
+                if (has_existing && !canEditExisting) {
+                    skippedExisting++;
                     continue;
                 }
             }
@@ -1156,6 +1184,12 @@ router.post('/staff/daily', async (req, res) => {
                 [empId, date, status, checkIn, checkOut, remarks, inVerified, outVerified, isInLate, isOutEarly, markedById, yearId]
             );
             saved++;
+        }
+        if (saved === 0 && skippedExisting > 0 && !canEditExisting) {
+            await client.query('ROLLBACK');
+            return res.status(403).json({
+                error: 'Saved staff attendance is locked. Only Administrator or Principal can unlock and edit it.'
+            });
         }
         await client.query('COMMIT');
         res.json({ message: `${saved} staff attendance record(s) saved`, saved });

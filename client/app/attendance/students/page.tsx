@@ -48,9 +48,11 @@ export default function StudentAttendancePage() {
   const [activeYear, setActiveYear] = useState<{ id: number; year_name: string; start_date: string | null; end_date: string | null } | null>(null);
   const { hasPermission, user } = useAuth();
 
-  const isAdmin = (user?.role_level || 0) >= 90;
-  const canEditLocked = isAdmin || hasPermission('attendance.edit_locked', 'write');
-  const canMarkAdvance = isAdmin || hasPermission('attendance.mark_advance', 'write');
+  const roleNameLower = (user?.role_name || '').trim().toLowerCase();
+  const canEditLocked =
+    (user?.role_level || 0) >= 95 ||
+    ['administrator', 'administrative', 'admin', 'principal'].includes(roleNameLower);
+  const canMarkAdvance = (user?.role_level || 0) >= 90 || hasPermission('attendance.mark_advance', 'write');
 
   useEffect(() => {
     const loadMeta = async () => {
@@ -133,14 +135,14 @@ export default function StudentAttendancePage() {
       setStudents(sortedRecords);
 
       const alreadyMarked = sortedRecords.some(s => s.attendance_id);
-      setIsLocked((alreadyMarked && !canEditLocked) || Boolean(hol?.is_holiday));
+      setIsLocked(alreadyMarked || Boolean(hol?.is_holiday));
 
       const st: Record<number, string> = {};
       const rm: Record<number, string> = {};
       sortedRecords.forEach((s: StudentRow) => { st[s.student_id] = s.status || 'Present'; rm[s.student_id] = s.remarks || ''; });
       setStatuses(st); setRemarks(rm);
       if (alreadyMarked && !canEditLocked && !hol?.is_holiday) {
-        notify.warning('Attendance is locked for editing.');
+        notify.warning('Attendance is saved and locked. Only Administrator or Principal can edit.');
       }
     } catch { notify.error('Server error'); }
     setLoading(false);
@@ -177,9 +179,7 @@ export default function StudentAttendancePage() {
       const d = await res.json();
       if (res.ok) {
         notify.success(`Attendance saved for ${students.length} students!`);
-        if (!canEditLocked) {
-          setIsLocked(true);
-        }
+        setIsLocked(true);
         await loadAttendance();
       } else {
         notify.error(d.error || 'Save failed');
@@ -441,10 +441,23 @@ export default function StudentAttendancePage() {
                     </span>
                   )}
                   {isLocked && !saving && (
-                    <span className="badge rounded-pill bg-secondary text-white px-2.5 py-1 small fw-semibold">
-                      <i className="bi bi-lock-fill me-1" />
-                      Locked
-                    </span>
+                    <>
+                      <span className="badge rounded-pill bg-secondary text-white px-2.5 py-1 small fw-semibold">
+                        <i className="bi bi-lock-fill me-1" />
+                        Locked
+                      </span>
+                      {canEditLocked && !holidayInfo?.is_holiday && (
+                        <button
+                          type="button"
+                          onClick={() => setIsLocked(false)}
+                          className="btn btn-sm btn-outline-warning fw-semibold py-0.5 px-2.5 rounded-pill"
+                          style={{ fontSize: '0.75rem' }}
+                          title="Only Administrator or Principal can unlock saved attendance"
+                        >
+                          <i className="bi bi-unlock-fill me-1" />Unlock to Edit
+                        </button>
+                      )}
+                    </>
                   )}
                 </span>
                 <span className="badge" style={{ background: 'rgba(33,94,97,0.1)', color: 'var(--primary-teal)', fontWeight: 600, fontSize: '0.78rem', padding: '5px 12px', borderRadius: 8 }}>
@@ -493,11 +506,21 @@ export default function StudentAttendancePage() {
                       const initial1 = (s.first_name?.[0] || fullName[0] || '?').toUpperCase();
                       const initial2 = (s.last_name?.[0] || '').toUpperCase();
                       const rowLocked = isLocked || saving;
+                      const isRowViewLocked = isLocked && !holidayInfo?.is_holiday;
                       return (
                         <tr key={s.student_id}
                           style={{
-                            background: holidayInfo?.is_holiday ? '#fbf8ff' : cur === 'Absent' ? '#fff8f8' : cur === 'Leave' ? '#f5f8ff' : '#fff',
-                            borderLeft: `3px solid ${holidayInfo?.is_holiday ? '#7c3aed' : S_COLOR[cur]}`, transition: 'background 0.2s'
+                            background: holidayInfo?.is_holiday
+                              ? '#fbf8ff'
+                              : isRowViewLocked
+                                ? '#f3f4f6'
+                                : cur === 'Absent'
+                                  ? '#fff8f8'
+                                  : cur === 'Leave'
+                                    ? '#f5f8ff'
+                                    : '#fff',
+                            borderLeft: `3px solid ${holidayInfo?.is_holiday ? '#7c3aed' : isRowViewLocked ? '#9ca3af' : S_COLOR[cur]}`,
+                            transition: 'background 0.2s'
                           }}>
                           <td className="text-muted ps-4" style={{ fontSize: '0.82rem', width: 50 }}>
                             <span className="badge rounded-circle text-bg-secondary" style={{ width: 26, height: 26, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.72rem' }}>{idx + 1}</span>
@@ -536,11 +559,15 @@ export default function StudentAttendancePage() {
                                     className="btn btn-sm fw-semibold"
                                     style={{
                                       padding: '4px 12px', fontSize: '0.78rem',
-                                      background: cur === opt ? S_COLOR[opt] : S_BG[opt],
-                                      border: `1.5px solid ${cur === opt ? S_COLOR[opt] : '#dee2e6'}`,
-                                      color: cur === opt ? '#fff' : S_COLOR[opt],
+                                      background: isRowViewLocked
+                                        ? (cur === opt ? '#6b7280' : '#e5e7eb')
+                                        : (cur === opt ? S_COLOR[opt] : S_BG[opt]),
+                                      border: `1.5px solid ${isRowViewLocked ? (cur === opt ? '#4b5563' : '#d1d5db') : (cur === opt ? S_COLOR[opt] : '#dee2e6')}`,
+                                      color: isRowViewLocked
+                                        ? (cur === opt ? '#ffffff' : '#9ca3af')
+                                        : (cur === opt ? '#fff' : S_COLOR[opt]),
                                       transition: 'all 0.15s',
-                                      opacity: rowLocked && cur !== opt ? 0.45 : 1,
+                                      opacity: rowLocked && cur !== opt ? 0.55 : 1,
                                       cursor: rowLocked ? 'not-allowed' : 'pointer'
                                     }}>
                                     <i className={`bi ${S_ICON[opt]}`} style={{ fontSize: '0.72rem' }} />
@@ -581,21 +608,33 @@ export default function StudentAttendancePage() {
                   ))}
                 </div>
                 {hasPermission('attendance', 'write') && (
-                  <button className="btn fw-bold px-4 rounded-3" onClick={saveAttendance} disabled={saving || isLocked || holidayInfo?.is_holiday}
-                    style={{
-                      background: (isLocked || holidayInfo?.is_holiday || saving) ? '#adb5bd' : 'var(--accent-orange)',
-                      color: '#fff',
-                      border: 'none',
-                      boxShadow: (isLocked || holidayInfo?.is_holiday || saving) ? 'none' : '0 4px 14px rgba(254,127,45,0.4)',
-                      transition: 'opacity 0.2s',
-                      cursor: (isLocked || holidayInfo?.is_holiday || saving) ? 'not-allowed' : 'pointer'
-                    }}>
-                    {saving
-                      ? <><span className="spinner-border spinner-border-sm me-2" />Locking &amp; Saving…</>
-                      : holidayInfo?.is_holiday
-                        ? <><i className="bi bi-calendar-check-fill me-2" />Holiday Attendance Exempt</>
-                        : isLocked ? <><i className="bi bi-lock-fill me-2" />Locked</> : <><i className="bi bi-cloud-check-fill me-2" />Save Attendance</>}
-                  </button>
+                  <div className="d-flex align-items-center gap-2">
+                    {canEditLocked && isLocked && !holidayInfo?.is_holiday && (
+                      <button
+                        type="button"
+                        onClick={() => setIsLocked(false)}
+                        disabled={saving}
+                        className="btn btn-outline-warning fw-bold px-3 rounded-3"
+                      >
+                        <i className="bi bi-unlock-fill me-1.5" />Unlock to Edit
+                      </button>
+                    )}
+                    <button className="btn fw-bold px-4 rounded-3" onClick={saveAttendance} disabled={saving || isLocked || holidayInfo?.is_holiday}
+                      style={{
+                        background: (isLocked || holidayInfo?.is_holiday || saving) ? '#adb5bd' : 'var(--accent-orange)',
+                        color: '#fff',
+                        border: 'none',
+                        boxShadow: (isLocked || holidayInfo?.is_holiday || saving) ? 'none' : '0 4px 14px rgba(254,127,45,0.4)',
+                        transition: 'opacity 0.2s',
+                        cursor: (isLocked || holidayInfo?.is_holiday || saving) ? 'not-allowed' : 'pointer'
+                      }}>
+                      {saving
+                        ? <><span className="spinner-border spinner-border-sm me-2" />Locking &amp; Saving…</>
+                        : holidayInfo?.is_holiday
+                          ? <><i className="bi bi-calendar-check-fill me-2" />Holiday Attendance Exempt</>
+                          : isLocked ? <><i className="bi bi-lock-fill me-2" />Locked</> : <><i className="bi bi-cloud-check-fill me-2" />Save Attendance</>}
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
