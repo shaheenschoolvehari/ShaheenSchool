@@ -20,7 +20,7 @@ interface NotificationItem {
     created_at: string;
 }
 
-export function NotificationBell({ role = 'all', familyId = '', userId = '', studentId = '' }: { role?: string; familyId?: string; userId?: string; studentId?: number | string }) {
+export function NotificationBell({ role = 'all', familyId = '', userId = '', studentId = '', variant = 'dark' }: { role?: string; familyId?: string; userId?: string; studentId?: number | string; variant?: 'dark' | 'light' }) {
     const router = useRouter();
     const { user } = useAuth() || {};
     const [open, setOpen] = useState(false);
@@ -204,41 +204,48 @@ export function NotificationBell({ role = 'all', familyId = '', userId = '', stu
         return true;
     });
 
+    const isLight = variant === 'light';
+
     return (
-        <div ref={dropdownRef} className="notif-bell-root" style={{ position: 'relative', zIndex: 250 }}>
+        <div ref={dropdownRef} className={`notif-bell-root notif-bell-root-${variant}`} style={{ position: 'relative', zIndex: 250 }}>
             {/* Sleek Bell Toggle Button */}
             <button
+                type="button"
                 onClick={() => setOpen(!open)}
-                className="notif-bell-btn"
+                className={`notif-bell-btn notif-bell-btn-${variant}`}
                 title="Notifications"
+                aria-label="Notifications"
                 style={{
                     position: 'relative',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    width: 42,
-                    height: 42,
-                    minWidth: 42,
-                    maxWidth: 42,
+                    width: isLight ? 40 : 42,
+                    height: isLight ? 40 : 42,
+                    minWidth: isLight ? 40 : 42,
+                    maxWidth: isLight ? 40 : 42,
                     boxSizing: 'border-box',
                     borderRadius: 14,
-                    background: open ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.15)',
-                    border: '1px solid rgba(255,255,255,0.25)',
-                    color: '#ffffff',
+                    background: isLight
+                        ? (open ? 'rgba(33,94,97,0.18)' : 'rgba(33,94,97,0.09)')
+                        : (open ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.15)'),
+                    border: isLight ? '1px solid rgba(33,94,97,0.2)' : '1px solid rgba(255,255,255,0.25)',
+                    color: isLight ? '#215E61' : '#ffffff',
                     cursor: 'pointer',
                     backdropFilter: 'blur(8px)',
-                    boxShadow: '0 4px 12px rgba(0,0,0,0.12)',
+                    WebkitBackdropFilter: 'blur(8px)',
+                    boxShadow: isLight ? '0 2px 10px rgba(35,61,77,0.08)' : '0 4px 12px rgba(0,0,0,0.12)',
                     transition: 'all 0.2s ease',
                     flexShrink: 0,
                 }}
                 onMouseEnter={e => (e.currentTarget.style.transform = 'translateY(-1px)')}
                 onMouseLeave={e => (e.currentTarget.style.transform = 'none')}
             >
-                <i className="bi bi-bell-fill" style={{ fontSize: 18, color: '#ffffff' }} />
+                <i className="bi bi-bell-fill" style={{ fontSize: 17, color: isLight ? '#215E61' : '#ffffff' }} />
 
                 {/* Animated Unread Badge Counter */}
                 {unreadCount > 0 && (
-                    <span style={{
+                    <span className="notif-unread-badge" style={{
                         position: 'absolute',
                         top: -4,
                         right: -4,
@@ -253,7 +260,7 @@ export function NotificationBell({ role = 'all', familyId = '', userId = '', stu
                         alignItems: 'center',
                         justifyContent: 'center',
                         padding: '0 4px',
-                        border: '2px solid #195053',
+                        border: isLight ? '2px solid #ffffff' : '2px solid #195053',
                         boxShadow: '0 2px 6px rgba(239,68,68,0.5)',
                         animation: 'bellPulse 2s infinite ease-in-out',
                     }}>
@@ -400,7 +407,7 @@ export function NotificationBell({ role = 'all', familyId = '', userId = '', stu
                     </div>
 
                     {/* Notifications List Body */}
-                    <div style={{ maxHeight: 340, overflowY: 'auto' }}>
+                    <div className="notif-list-body" style={{ maxHeight: 340, overflowY: 'auto' }}>
                         {filteredList.length === 0 ? (
                             <div style={{ padding: '36px 20px', textAlign: 'center', color: '#94a3b8' }}>
                                 <i className="bi bi-bell-slash" style={{ fontSize: 28, display: 'block', marginBottom: 6, opacity: 0.5 }} />
@@ -477,39 +484,6 @@ export function NotificationBell({ role = 'all', familyId = '', userId = '', stu
                 </div>
             )}
 
-            <style jsx global>{`
-                @keyframes bellPulse {
-                    0% { transform: scale(1); }
-                    50% { transform: scale(1.18); }
-                    100% { transform: scale(1); }
-                }
-                @keyframes notifFadeIn {
-                    from { opacity: 0; transform: translateY(-8px); }
-                    to { opacity: 1; transform: translateY(0); }
-                }
-                @media (max-width: 640px) {
-                    .notif-bell-root {
-                        flex-shrink: 0 !important;
-                    }
-                    .notif-bell-btn {
-                        width: 42px !important;
-                        height: 42px !important;
-                        flex-shrink: 0 !important;
-                        padding: 0 !important;
-                    }
-                    .notif-dropdown-panel {
-                        position: fixed !important;
-                        top: 70px !important;
-                        left: 10px !important;
-                        right: 10px !important;
-                        width: calc(100vw - 20px) !important;
-                        max-width: 100vw !important;
-                        border-radius: 16px !important;
-                        box-shadow: 0 16px 40px rgba(0,0,0,0.3) !important;
-                        z-index: 9999 !important;
-                    }
-                }
-            `}</style>
         </div>
     );
 }

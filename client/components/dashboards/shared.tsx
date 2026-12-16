@@ -288,7 +288,7 @@ export function DashShell({
         @media (max-width: 640px) {
           .dash-hero {
             padding: 16px 14px !important;
-            border-radius: 0 0 18px 18px !important;
+            border-radius: 22px !important;
           }
           .dash-hero-container {
             gap: 12px !important;
@@ -308,6 +308,7 @@ export function DashShell({
             width: 100% !important;
             justify-content: center !important;
             padding: 10px 14px !important;
+            border-radius: 15px !important;
           }
           .quick-actions-menu {
             position: absolute !important;
@@ -316,11 +317,12 @@ export function DashShell({
             right: auto !important;
             width: min(310px, calc(100vw - 28px)) !important;
             max-width: calc(100vw - 28px) !important;
+            border-radius: 20px !important;
             box-shadow: 0 16px 40px rgba(0,0,0,0.25) !important;
           }
           .dash-content {
-            padding: 0 12px !important;
-            margin-top: 16px !important;
+            padding: 0 !important;
+            margin-top: 12px !important;
           }
           .dash-header-logo-avatar {
             width: 44px !important;
@@ -380,7 +382,7 @@ export function StatCard({
   sub?: React.ReactNode; color?: string; accent: string;
 }) {
   return (
-    <div style={{
+    <div className="dash-stat-card" style={{
       background: '#fff',
       borderRadius: 18,
       padding: '22px 24px 20px',
@@ -414,8 +416,8 @@ export function StatCard({
         </div>
       </div>
       <div>
-        <div style={{ fontSize: 30, fontWeight: 800, color: '#1a2e3b', lineHeight: 1, letterSpacing: '-0.02em' }}>{value}</div>
-        {sub && <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 5, fontWeight: 500 }}>{sub}</div>}
+        <div className="dash-stat-value" style={{ fontSize: 30, fontWeight: 800, color: '#1a2e3b', lineHeight: 1, letterSpacing: '-0.02em' }}>{value}</div>
+        {sub && <div className="dash-stat-sub" style={{ fontSize: 12, color: '#94a3b8', marginTop: 5, fontWeight: 500 }}>{sub}</div>}
       </div>
     </div>
   );
@@ -535,12 +537,13 @@ export function AttendanceDetailsModal({
       onClick={onClose}
     >
       <div
+        className="modal-content-custom"
         style={{
           background: '#ffffff',
-          borderRadius: 20,
+          borderRadius: 24,
           width: '100%',
           maxWidth: 660,
-          maxHeight: '88vh',
+          maxHeight: '88dvh',
           display: 'flex',
           flexDirection: 'column',
           boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',

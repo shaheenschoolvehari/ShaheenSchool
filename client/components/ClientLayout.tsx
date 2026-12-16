@@ -348,6 +348,19 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
     });
     return g?.key ?? null;
   });
+  const [sheetOpen, setSheetOpen] = useState(false);
+
+  // Close animated bottom sheet on route change or Escape
+  useEffect(() => {
+    setSheetOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSheetOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sheetOpen]);
 
   // Responsive: track mobile breakpoint
   useEffect(() => {
@@ -388,6 +401,39 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
     }).filter(Boolean) as NavGroup[],
     [canSeeRoute]
   );
+
+  // Calculated quick dock items for iPhone-style floating bottom bar (max 4 links + right-most Modules button)
+  const dockQuickItems = useMemo(() => {
+    const priorityPool = [
+      { href: '/fees/collect', label: 'Collect Fee', icon: 'bi-cash-coin' },
+      { href: '/attendance/students', label: 'Student Att.', icon: 'bi-person-check-fill' },
+      { href: '/attendance/staff', label: 'Staff Att.', icon: 'bi-person-badge-fill' },
+      { href: '/students/details', label: 'Students', icon: 'bi-people-fill' },
+      { href: '/examination/marks', label: 'Marks', icon: 'bi-pencil-square' },
+      { href: '/fees/generate', label: 'Vouchers', icon: 'bi-receipt-cutoff' },
+      { href: '/reports/monthly', label: 'Reports', icon: 'bi-bar-chart-line-fill' },
+      { href: '/expenses/list', label: 'Expenses', icon: 'bi-wallet2' },
+      { href: '/settings/general', label: 'Settings', icon: 'bi-gear-fill' },
+    ];
+    const picks = priorityPool.filter(item => canSeeRoute(item.href)).slice(0, 3);
+    return [
+      { href: '/', label: 'Home', icon: 'bi-house-door-fill' },
+      ...picks,
+    ];
+  }, [canSeeRoute]);
+
+  const currentPageLabel = useMemo(() => {
+    if (activePath === '/') return 'Dashboard';
+    for (const g of NAV_GROUPS) {
+      if (g.subs) {
+        const sub = g.subs.find(s => activePath === s.href || activePath.startsWith(s.href + '/'));
+        if (sub) return sub.label;
+      } else if (activePath.startsWith(g.href)) {
+        return g.label;
+      }
+    }
+    return schoolSettings.tagline || 'School Portal';
+  }, [activePath, schoolSettings.tagline]);
 
   const closeMobile = useCallback(() => { if (isMobile) setOpen(false); }, [isMobile]);
 
@@ -433,23 +479,26 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
         </div>
       )}
 
-      {/* Mobile top bar */}
-      <div className="sl-topbar">
-        <button onClick={() => setOpen(true)} className="sl-hamburger">
+      {/* Mobile iPhone-style frosted top bar */}
+      <header className="sl-topbar">
+        <button type="button" onClick={() => setOpen(true)} className="sl-hamburger" aria-label="Open Navigation Drawer">
           <i className="bi bi-list" />
         </button>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
+        <Link href="/" onClick={() => { setActivePath('/'); startNav(); }} className="sl-topbar-center" style={{ textDecoration: 'none' }}>
           {schoolSettings.logo_url ? (
-            <img src={schoolSettings.logo_url} alt="Logo" style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', flexShrink: 0 }} />
+            <img src={schoolSettings.logo_url} alt="Logo" className="sl-topbar-logo" />
           ) : (
-            <span style={{ fontSize: '1.2rem', flexShrink: 0 }}>🏫</span>
+            <span className="sl-topbar-logo-emoji">🏫</span>
           )}
-          <span className="sl-topbar-brand">{schoolSettings.school_name}</span>
+          <div className="sl-topbar-titles">
+            <span className="sl-topbar-brand">{schoolSettings.school_name}</span>
+            <span className="sl-topbar-sub">{currentPageLabel}</span>
+          </div>
+        </Link>
+        <div className="sl-topbar-right">
+          <NotificationBell variant="light" />
         </div>
-        <div style={{ marginRight: 6, display: 'flex', alignItems: 'center' }}>
-          <NotificationBell />
-        </div>
-      </div>
+      </header>
 
       {/* Mobile overlay */}
       {isMobile && open && <div className="sl-overlay" onClick={() => setOpen(false)} />}
@@ -560,6 +609,136 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
         )}
       </aside>
       {/* ══════ END SIDEBAR ══════ */}
+
+      {/* Mobile iPhone-style floating bottom dock */}
+      <nav className="sl-bottom-nav" aria-label="Mobile Quick Navigation">
+        {dockQuickItems.map(item => {
+          const active = item.href === '/'
+            ? activePath === '/'
+            : (activePath === item.href || activePath.startsWith(item.href + '/'));
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              onClick={() => { setActivePath(item.href); setSheetOpen(false); startNav(); }}
+              className={`sl-bottom-item${active && !sheetOpen ? ' is-active' : ''}`}
+            >
+              <span className="sl-bottom-icon-wrap">
+                <i className={`bi ${item.icon}`} />
+              </span>
+              <span className="sl-bottom-label">{item.label}</span>
+            </Link>
+          );
+        })}
+
+        {/* Right-most Modules / All Pages Bottom Sheet trigger */}
+        <button
+          type="button"
+          onClick={() => setSheetOpen(prev => !prev)}
+          className={`sl-bottom-item sl-bottom-more${sheetOpen ? ' is-active' : ''}`}
+          aria-expanded={sheetOpen}
+          aria-label="All Modules"
+        >
+          <span className="sl-bottom-icon-wrap">
+            <i className={`bi ${sheetOpen ? 'bi-x-lg' : 'bi-grid-fill'}`} />
+          </span>
+          <span className="sl-bottom-label">Modules</span>
+        </button>
+      </nav>
+
+      {/* Animated Modules Bottom Sheet (section / module wise) */}
+      <div
+        className={`sl-sheet-backdrop${sheetOpen ? ' is-open' : ''}`}
+        onClick={() => setSheetOpen(false)}
+        aria-hidden={!sheetOpen}
+      />
+      <section
+        className={`sl-bottom-sheet${sheetOpen ? ' is-open' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="All Software Modules"
+        aria-hidden={!sheetOpen}
+      >
+        <div className="sl-sheet-handle-wrap" onClick={() => setSheetOpen(false)}>
+          <div className="sl-sheet-handle" />
+        </div>
+
+        <div className="sl-sheet-header">
+          <div className="sl-sheet-user">
+            <div className="sl-sheet-avatar">{getInitials(user?.full_name || 'U')}</div>
+            <div style={{ minWidth: 0 }}>
+              <div className="sl-sheet-title">All Modules & Pages</div>
+              <div className="sl-sheet-subtitle">
+                {user?.full_name || 'User'} • {user?.role_name || 'Portal'}
+              </div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {user && (
+              <button
+                type="button"
+                onClick={() => { setSheetOpen(false); logoutRef.current(); }}
+                className="sl-sheet-logout-btn"
+                title="Sign Out"
+              >
+                <i className="bi bi-box-arrow-right" />
+                <span>Sign Out</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSheetOpen(false)}
+              className="sl-sheet-close-btn"
+              aria-label="Close Modules Sheet"
+            >
+              <i className="bi bi-x-lg" />
+            </button>
+          </div>
+        </div>
+
+        <div className="sl-sheet-body">
+          {visibleGroups.map(g => {
+            const pages = g.subs ? g.subs : [{ label: g.label, href: g.href }];
+            const groupActive = isActive(g);
+            return (
+              <div key={g.key} className={`sl-sheet-module${groupActive ? ' is-module-active' : ''}`}>
+                <div className="sl-sheet-module-head">
+                  <div className="sl-sheet-module-icon">
+                    <i className={`bi ${g.icon}`} />
+                  </div>
+                  <span className="sl-sheet-module-title">{g.label}</span>
+                  <span className="sl-sheet-module-count">{pages.length}</span>
+                </div>
+                <div className="sl-sheet-tile-grid">
+                  {pages.map(p => {
+                    const isCurrent = p.href === '/'
+                      ? activePath === '/'
+                      : (activePath === p.href || activePath.startsWith(p.href + '/'));
+                    return (
+                      <Link
+                        key={p.href}
+                        href={p.href}
+                        onClick={() => {
+                          setActivePath(p.href);
+                          setOpenMenu(g.key);
+                          setSheetOpen(false);
+                          startNav();
+                        }}
+                        className={`sl-sheet-tile${isCurrent ? ' is-current' : ''}`}
+                      >
+                        <span className="sl-sheet-tile-dot">
+                          <i className={`bi ${g.icon}`} />
+                        </span>
+                        <span className="sl-sheet-tile-label">{p.label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </>
   );
 });
