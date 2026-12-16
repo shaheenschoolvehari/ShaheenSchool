@@ -4063,61 +4063,6 @@ export default function CollectFeePage() {
                     </div>
                 </>
             )}
-
-            <style jsx>{`
-                .collect-filter-card {
-                    border: 1px solid rgba(33, 94, 97, 0.12) !important;
-                    border-radius: 12px;
-                    transition: box-shadow 0.22s ease, border-color 0.22s ease, transform 0.22s ease;
-                }
-                .collect-filter-card:hover {
-                    box-shadow: 0 10px 26px rgba(33, 94, 97, 0.12) !important;
-                    border-color: rgba(33, 94, 97, 0.35) !important;
-                }
-                .collect-search-group {
-                    border: 1.5px solid #d1d5db;
-                    border-radius: 10px;
-                    overflow: hidden;
-                    background: #fff;
-                    transition: border-color 0.2s ease, box-shadow 0.2s ease;
-                }
-                .collect-search-group:hover {
-                    border-color: var(--primary-teal);
-                    box-shadow: 0 3px 12px rgba(33, 94, 97, 0.12);
-                }
-                .collect-search-group:focus-within {
-                    border-color: var(--primary-teal);
-                    box-shadow: 0 0 0 3.5px rgba(33, 94, 97, 0.16);
-                }
-                .collect-filter-control {
-                    border: 1.5px solid #d1d5db;
-                    border-radius: 8px;
-                    transition: border-color 0.2s ease, box-shadow 0.2s ease;
-                }
-                .collect-filter-control:hover {
-                    border-color: var(--primary-teal);
-                    box-shadow: 0 2px 8px rgba(33, 94, 97, 0.1);
-                }
-                .collect-filter-control:focus {
-                    border-color: var(--primary-teal);
-                    box-shadow: 0 0 0 3px rgba(33, 94, 97, 0.15);
-                }
-                .collect-load-btn {
-                    transition: background-color 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
-                }
-                .collect-load-btn:hover:not(:disabled) {
-                    background-color: var(--accent-orange) !important;
-                    transform: translateY(-1px);
-                    box-shadow: 0 4px 12px rgba(254, 127, 45, 0.32);
-                }
-                .search-mode-toggle {
-                    transition: transform 0.15s ease, box-shadow 0.18s ease, background-color 0.18s ease, color 0.18s ease;
-                }
-                .search-mode-toggle:hover {
-                    transform: translateY(-1px);
-                    box-shadow: 0 4px 10px rgba(35, 61, 77, 0.14) !important;
-                }
-            `}</style>
         </div>
     );
 }
