@@ -388,7 +388,7 @@ router.get('/family-fee', async (req, res) => {
                 let st = 'unpaid';
                 if (advSurplus > 0 || (paid >= billed && billed > 0 && advBal > 0)) st = 'advanced';
                 else if (paid >= billed && billed > 0) st = 'paid';
-                else if (paid > 0) st = 'partial';
+                else if (paid > 0 || advAdjusted > 0) st = 'partial';
 
                 return {
                     ...s,
@@ -410,10 +410,12 @@ router.get('/family-fee', async (req, res) => {
                 if (as_of_date) {
                     if (advSurplus > 0 || (paid >= billed && billed > 0 && advBal > 0)) st = 'advanced';
                     else if (paid >= billed && billed > 0) st = 'paid';
-                    else if (paid > 0) st = 'partial';
+                    else if (paid > 0 || advAdjusted > 0) st = 'partial';
                     else st = 'unpaid';
                 } else if (advSurplus > 0 || (paid >= billed && billed > 0 && advBal > 0)) {
                     st = 'advanced';
+                } else if ((st || '').toLowerCase() === 'unpaid' && (advAdjusted > 0 || advBal > 0) && balance > 0) {
+                    st = 'partial';
                 }
 
                 return {
@@ -783,7 +785,7 @@ router.get('/monthly-tuition', async (req, res) => {
                 pStatus = 'advanced';
             } else if (paid >= billed && billed > 0) {
                 pStatus = 'paid';
-            } else if (paid > 0) {
+            } else if (paid > 0 || advAdjusted > 0 || advBalance > 0) {
                 pStatus = 'partial';
             }
 

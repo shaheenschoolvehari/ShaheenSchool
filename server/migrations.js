@@ -506,6 +506,13 @@ async function runEssentialMigrations() {
             ALTER TABLE employees
                 ADD COLUMN IF NOT EXISTS attendance_disabled_at DATE;
 
+            -- Ensure slips with prior advance adjusted and remaining balance > 0 are marked 'partial' instead of 'unpaid'
+            UPDATE monthly_fee_slips
+            SET status = 'partial'
+            WHERE COALESCE(advance_adjusted, 0) > 0
+              AND total_amount > COALESCE(paid_amount, 0)
+              AND LOWER(COALESCE(status, 'unpaid')) = 'unpaid';
+
             -- Ensure default 'Attendance Boy' role exists with 'attendance' dashboard
             INSERT INTO app_roles (role_name, description, role_level, is_system_default, is_custom, dashboard_access)
             VALUES ('Attendance Boy', 'Attendance Boy Role — Student & Staff daily attendance marking', 45, TRUE, FALSE, 'attendance')

@@ -397,8 +397,6 @@ export default function CollectFeePage() {
         return params;
     };
 
-    const hasAutoLoaded = useRef(false);
-
     useEffect(() => {
         const init = async () => {
             try {
@@ -466,10 +464,9 @@ export default function CollectFeePage() {
                 let initialMonth = currentMonthNum;
 
                 // Check URL params for search queries or month
-                let querySearch = '';
                 if (typeof window !== 'undefined') {
                     const urlParams = new URLSearchParams(window.location.search);
-                    querySearch = urlParams.get('search') || urlParams.get('student') || urlParams.get('family_id') || urlParams.get('student_id') || '';
+                    const querySearch = urlParams.get('search') || urlParams.get('student') || urlParams.get('family_id') || urlParams.get('student_id') || '';
                     if (querySearch) {
                         setSearch(querySearch);
                     }
@@ -479,29 +476,8 @@ export default function CollectFeePage() {
                     }
                 }
                 setSelectedMonth(initialMonth);
-
-                // Auto-load fee slips immediately so search works instantly on mount
-                if (!hasAutoLoaded.current) {
-                    hasAutoLoaded.current = true;
-                    setLoading(true);
-                    const targetYearId = currentActiveYear?.id ? currentActiveYear.id.toString() : '';
-                    const params = buildSlipsQueryParams({
-                        targetYear: resolvedYear,
-                        targetMonth: initialMonth,
-                        targetAcademicYearId: targetYearId
-                    });
-                    const r = await fetch(`${API}/fee-slips?${params.toString()}`);
-                    const data = await r.json();
-                    if (r.ok && data && data.slips) {
-                        setSlips(normalizeSlips(data.slips));
-                        setStats(data.stats || null);
-                        setLoaded(true);
-                    }
-                }
             } catch (err) {
                 console.error('Error initializing collect page:', err);
-            } finally {
-                setLoading(false);
             }
         };
 
@@ -1803,6 +1779,13 @@ export default function CollectFeePage() {
                 .sort((a, b) => (b.year - a.year) || (b.month - a.month));
             
             const hasAdvance = g.advance_balance > 0;
+            const hasAdvanceAdjusted = g.slips.some(s =>
+                parseFloat((s as any).advance_adjusted || 0) > 0 ||
+                (s.line_items || []).some(li =>
+                    (li.head_name || '').toLowerCase().includes('advance fee adjusted') &&
+                    Math.abs(parseFloat(li.amount as any || 0)) > 0
+                )
+            );
 
             if (unpaid.length > 0) {
                 g.latest_unpaid = unpaid[0];
@@ -1821,13 +1804,14 @@ export default function CollectFeePage() {
             const isTrustedSettled = isTrustedGroup && g.balance <= 0 && parseFloat(g.latest_slip?.total_amount as any || 0) <= 0;
 
             // Primary status categorization
+            // Families with prior advance adjusted or wallet advance + remaining balance > 0 are classified as 'partial' instead of 'unpaid'
             if (isTrustedSettled || isSettledStatus) {
                 g.status = 'satteled';
             } else if (hasAdvance && g.balance <= 0) {
                 g.status = 'advanced';
             } else if (g.balance <= 0) {
                 g.status = 'paid';
-            } else if (g.has_payments || (unpaid.length > 0 && parseFloat(g.latest_unpaid.paid_amount as any || 0) > 0)) {
+            } else if (g.has_payments || hasAdvanceAdjusted || hasAdvance || (unpaid.length > 0 && parseFloat(g.latest_unpaid.paid_amount as any || 0) > 0)) {
                 g.status = 'partial';
             } else {
                 g.status = 'unpaid';
@@ -2256,7 +2240,7 @@ export default function CollectFeePage() {
                                 onChange={e => {
                                     const newM = e.target.value;
                                     setSelectedMonth(newM);
-                                    loadSlips(newM);
+                                    if (loaded) loadSlips(newM);
                                 }}
                             >
                                 {availableMonths.length > 0 ? (
@@ -2345,6 +2329,30 @@ export default function CollectFeePage() {
                     )}
                 </div>
             </div>
+
+            {/* ── Ready / Not Loaded Prompt ── */}
+            {!loaded && !loading && (
+                <div className="card border-0 shadow-sm mb-4">
+                    <div className="card-body text-center py-5 text-muted">
+                        <div className="mx-auto mb-3 d-flex align-items-center justify-content-center rounded-circle"
+                            style={{ width: 64, height: 64, backgroundColor: 'rgba(33, 94, 97, 0.08)' }}>
+                            <i className="bi bi-receipt-cutoff fs-2" style={{ color: 'var(--primary-teal)' }}></i>
+                        </div>
+                        <h6 className="fw-bold mb-1" style={{ color: 'var(--primary-dark)' }}>Ready to Load Fee Vouchers</h6>
+                        <p className="small mb-3">
+                            Select Month, Class, or Status above and click <strong>Load</strong> to view fee vouchers.
+                        </p>
+                        <button
+                            type="button"
+                            className="btn fw-bold px-4 collect-load-btn"
+                            onClick={() => loadSlips()}
+                            style={{ backgroundColor: 'var(--primary-teal)', color: '#fff', borderRadius: 8 }}
+                        >
+                            <i className="bi bi-search me-2"></i>Load Vouchers
+                        </button>
+                    </div>
+                </div>
+            )}
 
             {/* ── Stats Cards ── */}
             {stats && loaded && (
