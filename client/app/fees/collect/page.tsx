@@ -8,6 +8,60 @@ const API = process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.c
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+type SearchMode = 'all' | 'family' | 'admission' | 'contact' | 'name';
+
+const SEARCH_MODES: {
+    key: Exclude<SearchMode, 'all'>;
+    label: string;
+    prefix: string;
+    color: string;
+    bg: string;
+    border: string;
+    placeholder: string;
+    icon: string;
+}[] = [
+    {
+        key: 'family',
+        label: 'Family ID',
+        prefix: 'FAM-20',
+        color: '#16a34a',
+        bg: '#f0fdf4',
+        border: '#86efac',
+        placeholder: 'Type Family ID (e.g. FAM-2026-0012)...',
+        icon: 'bi-people-fill'
+    },
+    {
+        key: 'admission',
+        label: 'Admission No',
+        prefix: '',
+        color: '#2563eb',
+        bg: '#eff6ff',
+        border: '#93c5fd',
+        placeholder: 'Type Admission No (e.g. AUG102026006)...',
+        icon: 'bi-person-vcard-fill'
+    },
+    {
+        key: 'contact',
+        label: 'Contact No',
+        prefix: '03',
+        color: '#FE7F2D',
+        bg: '#fff7ed',
+        border: '#fdba74',
+        placeholder: 'Type Contact No (e.g. 03003720180)...',
+        icon: 'bi-telephone-fill'
+    },
+    {
+        key: 'name',
+        label: 'Student / Father Name',
+        prefix: '',
+        color: '#7c3aed',
+        bg: '#f5f3ff',
+        border: '#c4b5fd',
+        placeholder: 'Type Student or Father Name...',
+        icon: 'bi-person-fill'
+    }
+];
+
 interface AccountGroup {
     key: string; student_id: number; first_name: string; last_name: string;
     admission_no: string; father_name: string | null; father_phone: string | null;
@@ -227,6 +281,47 @@ export default function CollectFeePage() {
     const [activeYear, setActiveYear] = useState<{ id: number; year_name: string; is_active: boolean } | null>(null);
     const [statusFilter, setStatusFilter] = useState('all');
     const [search, setSearch] = useState('');
+    const [searchMode, setSearchMode] = useState<SearchMode>('all');
+    const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+    const activeSearchMeta = useMemo(
+        () => SEARCH_MODES.find(m => m.key === searchMode) || null,
+        [searchMode]
+    );
+
+    const handleSearchModeSelect = (modeKey: Exclude<SearchMode, 'all'>) => {
+        const meta = SEARCH_MODES.find(m => m.key === modeKey);
+        if (!meta) return;
+
+        if (searchMode === modeKey) {
+            // Clicking active toggle turns it off back to All
+            setSearchMode('all');
+            if (meta.prefix && search.trim().toUpperCase() === meta.prefix.toUpperCase()) {
+                setSearch('');
+            }
+        } else {
+            setSearchMode(modeKey);
+            const isOnlyAutoPrefix = SEARCH_MODES.some(
+                m => m.prefix && search.trim().toUpperCase() === m.prefix.toUpperCase()
+            );
+            if (meta.prefix) {
+                if (!search.trim() || isOnlyAutoPrefix || !search.trim().toUpperCase().startsWith(meta.prefix.toUpperCase())) {
+                    setSearch(meta.prefix);
+                }
+            } else if (isOnlyAutoPrefix) {
+                setSearch('');
+            }
+        }
+
+        setTimeout(() => {
+            const el = searchInputRef.current;
+            if (el) {
+                el.focus();
+                const len = el.value.length;
+                el.setSelectionRange(len, len);
+            }
+        }, 0);
+    };
 
     // Data
     const [slips, setSlips] = useState<SlipRow[]>([]);
@@ -1574,11 +1669,11 @@ export default function CollectFeePage() {
         finally { setPaying(false); }
     };
 
-    // Filtered slips
-    // Filtered slips (Search filter across slips)
+    // Filtered slips (Search filter across slips, scoped by active color toggle if selected)
     const filtered = slips.filter(s => {
         if (search && search.trim()) {
-            const qTokens = search.toLowerCase().trim().split(/\s+/).filter(Boolean);
+            const rawQ = search.toLowerCase().trim();
+            const qTokens = rawQ.split(/\s+/).filter(Boolean);
             if (qTokens.length === 0) return true;
 
             const studentName = `${s.first_name || ''} ${s.last_name || ''}`;
@@ -1592,9 +1687,35 @@ export default function CollectFeePage() {
             const slipMonth = s.month ? (MONTHS[s.month - 1] || '') : '';
             const slipYear = s.year ? String(s.year) : '';
 
-            const membersText = (s.family_members || []).map((m: any) => 
+            const membersNameText = (s.family_members || []).map((m: any) =>
+                `${m.first_name || ''} ${m.last_name || ''} ${m.father_name || ''}`
+            ).join(' ');
+
+            const membersAdmText = (s.family_members || []).map((m: any) =>
+                `${m.admission_no || ''}`
+            ).join(' ');
+
+            const membersText = (s.family_members || []).map((m: any) =>
                 `${m.first_name || ''} ${m.last_name || ''} ${m.father_name || ''} ${m.admission_no || ''} ${m.class_name || ''} ${m.section_name || ''}`
             ).join(' ');
+
+            if (searchMode === 'family') {
+                const famLower = famId.toLowerCase();
+                return qTokens.every(token => famLower.includes(token));
+            }
+            if (searchMode === 'admission') {
+                const admCorpus = `${admno} ${membersAdmText}`.toLowerCase();
+                return qTokens.every(token => admCorpus.includes(token));
+            }
+            if (searchMode === 'contact') {
+                const normalizedPhone = fPhone.replace(/[\s-]+/g, '').toLowerCase();
+                const phoneCorpus = `${fPhone.toLowerCase()} ${normalizedPhone}`;
+                return qTokens.every(token => phoneCorpus.includes(token.replace(/[\s-]+/g, '')));
+            }
+            if (searchMode === 'name') {
+                const nameCorpus = `${studentName} ${fatherName} ${membersNameText}`.toLowerCase();
+                return qTokens.every(token => nameCorpus.includes(token));
+            }
 
             const fullCorpus = `${studentName} ${fatherName} ${admno} ${famId} ${fPhone} ${className} ${sectionName} ${slipNo} ${slipMonth} ${slipYear} ${membersText}`.toLowerCase();
 
@@ -1994,29 +2115,119 @@ export default function CollectFeePage() {
             </div>
 
             {/* ── Filter Card ── */}
-            <div className="card border-0 shadow-sm mb-4">
-                <div className="card-header bg-white border-bottom py-3" style={{ borderLeft: '4px solid var(--primary-teal)' }}>
-                    <h6 className="mb-0 fw-bold" style={{ color: 'var(--primary-dark)' }}>
-                        <i className="bi bi-funnel me-2"></i>Search Vouchers
+            <div className="card border-0 shadow-sm mb-4 collect-filter-card">
+                <div
+                    className="card-header bg-white border-bottom py-3 d-flex flex-wrap align-items-center justify-content-between gap-2"
+                    style={{ borderLeft: `4px solid ${activeSearchMeta ? activeSearchMeta.color : 'var(--primary-teal)'}` }}
+                >
+                    <h6 className="mb-0 fw-bold d-flex align-items-center gap-2" style={{ color: 'var(--primary-dark)' }}>
+                        <i className="bi bi-funnel" style={{ color: activeSearchMeta ? activeSearchMeta.color : 'var(--primary-teal)' }}></i>
+                        <span>Search Vouchers</span>
+                        {activeSearchMeta && (
+                            <span
+                                className="badge rounded-pill px-2.5 py-1 fw-semibold"
+                                style={{
+                                    backgroundColor: activeSearchMeta.bg,
+                                    color: activeSearchMeta.color,
+                                    border: `1px solid ${activeSearchMeta.border}`,
+                                    fontSize: '0.7rem'
+                                }}
+                            >
+                                {activeSearchMeta.label}
+                            </span>
+                        )}
                     </h6>
+
+                    {/* Right-corner Color Toggles */}
+                    <div className="d-flex flex-wrap align-items-center gap-1.5">
+                        {SEARCH_MODES.map(m => {
+                            const isActive = searchMode === m.key;
+                            return (
+                                <button
+                                    key={m.key}
+                                    type="button"
+                                    onClick={() => handleSearchModeSelect(m.key)}
+                                    className={`btn btn-sm search-mode-toggle d-inline-flex align-items-center gap-1.5 fw-semibold ${isActive ? 'active' : ''}`}
+                                    title={m.prefix ? `Click to filter by ${m.label} (auto-fills "${m.prefix}")` : `Click to filter by ${m.label}`}
+                                    style={{
+                                        borderRadius: '999px',
+                                        padding: '4px 11px',
+                                        fontSize: '0.75rem',
+                                        backgroundColor: isActive ? m.color : m.bg,
+                                        color: isActive ? '#ffffff' : m.color,
+                                        border: `1.5px solid ${isActive ? m.color : m.border}`,
+                                        boxShadow: isActive ? `0 3px 10px ${m.color}40` : 'none',
+                                        ['--toggle-color' as any]: m.color
+                                    }}
+                                >
+                                    <span
+                                        style={{
+                                            width: 8,
+                                            height: 8,
+                                            borderRadius: '50%',
+                                            backgroundColor: isActive ? '#ffffff' : m.color,
+                                            display: 'inline-block',
+                                            flexShrink: 0
+                                        }}
+                                    />
+                                    <i className={`bi ${m.icon}`} style={{ fontSize: '0.72rem' }} />
+                                    <span>{m.label}</span>
+                                </button>
+                            );
+                        })}
+                        {searchMode !== 'all' && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSearchMode('all');
+                                    setSearch('');
+                                    setTimeout(() => searchInputRef.current?.focus(), 0);
+                                }}
+                                className="btn btn-sm btn-outline-secondary rounded-pill d-inline-flex align-items-center gap-1 px-2.5 py-1"
+                                style={{ fontSize: '0.73rem' }}
+                                title="Reset to search all fields"
+                            >
+                                <i className="bi bi-arrow-counterclockwise" />
+                                <span>All</span>
+                            </button>
+                        )}
+                    </div>
                 </div>
                 <div className="card-body p-4">
                     {/* Row 1: Search bar always visible */}
                     <div className="mb-3">
-                        <div className="input-group">
-                            <span className="input-group-text bg-white">
-                                <i className="bi bi-search text-muted"></i>
+                        <div
+                            className="input-group collect-search-group"
+                            style={activeSearchMeta ? {
+                                borderColor: activeSearchMeta.color,
+                                boxShadow: `0 0 0 3px ${activeSearchMeta.color}22`
+                            } : undefined}
+                        >
+                            <span
+                                className="input-group-text border-0"
+                                style={{ backgroundColor: activeSearchMeta ? activeSearchMeta.bg : '#f8fafc' }}
+                            >
+                                <i
+                                    className={`bi ${activeSearchMeta ? activeSearchMeta.icon : 'bi-search'}`}
+                                    style={{ color: activeSearchMeta ? activeSearchMeta.color : 'var(--primary-teal)' }}
+                                ></i>
                             </span>
                             <input
+                                ref={searchInputRef}
                                 type="text"
-                                className="form-control border-start-0"
-                                placeholder="Search student name, father name, phone, family ID, admission no..."
+                                className="form-control border-0 shadow-none"
+                                placeholder={activeSearchMeta ? activeSearchMeta.placeholder : 'Search student name, father name, phone, family ID, admission no...'}
                                 value={search}
                                 onChange={e => setSearch(e.target.value)}
-                                style={{ fontSize: '0.875rem' }}
+                                style={{ fontSize: '0.88rem' }}
                             />
-                            {search && (
-                                <button className="btn btn-outline-secondary" onClick={() => setSearch('')} title="Clear">
+                            {(search || searchMode !== 'all') && (
+                                <button
+                                    type="button"
+                                    className="btn btn-light border-0 text-muted px-3"
+                                    onClick={() => { setSearch(''); setSearchMode('all'); }}
+                                    title="Clear search & filter mode"
+                                >
                                     <i className="bi bi-x-lg"></i>
                                 </button>
                             )}
@@ -2030,7 +2241,7 @@ export default function CollectFeePage() {
                                 <i className="bi bi-mortarboard me-1"></i>Class
                                 <span className="text-muted fw-normal ms-1" style={{ fontSize: '0.7rem' }}>(optional)</span>
                             </label>
-                            <select className="form-select" value={selectedClass} onChange={e => setSelectedClass(e.target.value)}>
+                            <select className="form-select collect-filter-control" value={selectedClass} onChange={e => setSelectedClass(e.target.value)}>
                                 <option value="">All Classes</option>
                                 {classes.map(c => <option key={c.class_id} value={c.class_id}>{c.class_name}</option>)}
                             </select>
@@ -2040,7 +2251,7 @@ export default function CollectFeePage() {
                                 <i className="bi bi-calendar-month me-1"></i>Month <span className="text-danger">*</span>
                             </label>
                             <select 
-                                className="form-select fw-semibold" 
+                                className="form-select fw-semibold collect-filter-control" 
                                 value={selectedMonth} 
                                 onChange={e => {
                                     const newM = e.target.value;
@@ -2088,7 +2299,7 @@ export default function CollectFeePage() {
                             <label className="form-label fw-bold small text-muted">
                                 <i className="bi bi-circle-half me-1"></i>Status
                             </label>
-                            <select className="form-select" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+                            <select className="form-select collect-filter-control" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
                                 <option value="all">All Statuses</option>
                                 <option value="unpaid">Unpaid</option>
                                 <option value="partial">Partial</option>
@@ -2098,7 +2309,7 @@ export default function CollectFeePage() {
                             </select>
                         </div>
                         <div className="col-md-2">
-                            <button className="btn w-100 fw-bold" onClick={() => loadSlips()} disabled={loading}
+                            <button className="btn w-100 fw-bold collect-load-btn" onClick={() => loadSlips()} disabled={loading}
                                 style={{ backgroundColor: 'var(--primary-teal)', color: '#fff', borderRadius: 8, height: 38 }}>
                                 {loading ? <span className="spinner-border spinner-border-sm me-1" /> : <i className="bi bi-search me-1"></i>}
                                 {loading ? 'Loading...' : 'Load'}
@@ -2234,12 +2445,12 @@ export default function CollectFeePage() {
                         </h6>
                         <div className="d-flex align-items-center gap-2">
                             <div style={{ width: 220 }}>
-                                <div className="input-group input-group-sm">
-                                    <span className="input-group-text bg-white"><i className="bi bi-search text-muted"></i></span>
-                                    <input type="text" className="form-control border-start-0"
-                                        placeholder="Search by name or adm no..."
+                                <div className="input-group input-group-sm collect-search-group">
+                                    <span className="input-group-text bg-white border-0"><i className="bi bi-search text-muted"></i></span>
+                                    <input type="text" className="form-control border-0 shadow-none"
+                                        placeholder={activeSearchMeta ? activeSearchMeta.placeholder : 'Search by name or adm no...'}
                                         value={search} onChange={e => setSearch(e.target.value)} />
-                                    {search && <button className="btn btn-outline-secondary btn-sm" onClick={() => setSearch('')}><i className="bi bi-x"></i></button>}
+                                    {(search || searchMode !== 'all') && <button className="btn btn-outline-secondary border-0 btn-sm" onClick={() => { setSearch(''); setSearchMode('all'); }}><i className="bi bi-x"></i></button>}
                                 </div>
                             </div>
                             <button
@@ -3852,6 +4063,61 @@ export default function CollectFeePage() {
                     </div>
                 </>
             )}
+
+            <style jsx>{`
+                .collect-filter-card {
+                    border: 1px solid rgba(33, 94, 97, 0.12) !important;
+                    border-radius: 12px;
+                    transition: box-shadow 0.22s ease, border-color 0.22s ease, transform 0.22s ease;
+                }
+                .collect-filter-card:hover {
+                    box-shadow: 0 10px 26px rgba(33, 94, 97, 0.12) !important;
+                    border-color: rgba(33, 94, 97, 0.35) !important;
+                }
+                .collect-search-group {
+                    border: 1.5px solid #d1d5db;
+                    border-radius: 10px;
+                    overflow: hidden;
+                    background: #fff;
+                    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+                }
+                .collect-search-group:hover {
+                    border-color: var(--primary-teal);
+                    box-shadow: 0 3px 12px rgba(33, 94, 97, 0.12);
+                }
+                .collect-search-group:focus-within {
+                    border-color: var(--primary-teal);
+                    box-shadow: 0 0 0 3.5px rgba(33, 94, 97, 0.16);
+                }
+                .collect-filter-control {
+                    border: 1.5px solid #d1d5db;
+                    border-radius: 8px;
+                    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+                }
+                .collect-filter-control:hover {
+                    border-color: var(--primary-teal);
+                    box-shadow: 0 2px 8px rgba(33, 94, 97, 0.1);
+                }
+                .collect-filter-control:focus {
+                    border-color: var(--primary-teal);
+                    box-shadow: 0 0 0 3px rgba(33, 94, 97, 0.15);
+                }
+                .collect-load-btn {
+                    transition: background-color 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
+                }
+                .collect-load-btn:hover:not(:disabled) {
+                    background-color: var(--accent-orange) !important;
+                    transform: translateY(-1px);
+                    box-shadow: 0 4px 12px rgba(254, 127, 45, 0.32);
+                }
+                .search-mode-toggle {
+                    transition: transform 0.15s ease, box-shadow 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+                }
+                .search-mode-toggle:hover {
+                    transform: translateY(-1px);
+                    box-shadow: 0 4px 10px rgba(35, 61, 77, 0.14) !important;
+                }
+            `}</style>
         </div>
     );
 }
