@@ -505,7 +505,44 @@ async function runEssentialMigrations() {
                 ADD COLUMN IF NOT EXISTS record_attendance BOOLEAN NOT NULL DEFAULT TRUE;
             ALTER TABLE employees
                 ADD COLUMN IF NOT EXISTS attendance_disabled_at DATE;
+
+            -- Ensure default 'Attendance Boy' role exists with 'attendance' dashboard
+            INSERT INTO app_roles (role_name, description, role_level, is_system_default, is_custom, dashboard_access)
+            VALUES ('Attendance Boy', 'Attendance Boy Role — Student & Staff daily attendance marking', 45, TRUE, FALSE, 'attendance')
+            ON CONFLICT (role_name) DO UPDATE
+                SET is_system_default = TRUE,
+                    is_custom = FALSE,
+                    dashboard_access = COALESCE(NULLIF(app_roles.dashboard_access, ''), 'attendance');
         `);
+
+        // Seed default Attendance Boy permissions (only if empty) & default Attendance user (non-employee)
+        const attRoleRes = await client.query("SELECT id FROM app_roles WHERE role_name = 'Attendance Boy' LIMIT 1");
+        if (attRoleRes.rows.length > 0) {
+            const attRoleId = attRoleRes.rows[0].id;
+            const permCountRes = await client.query("SELECT COUNT(*)::int AS cnt FROM role_permissions WHERE role_id = $1", [attRoleId]);
+            if ((permCountRes.rows[0]?.cnt || 0) === 0) {
+                await client.query(`
+                    INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+                    VALUES
+                        ($1, 'dashboard', TRUE, FALSE, FALSE),
+                        ($1, 'attendance.students', TRUE, TRUE, FALSE),
+                        ($1, 'attendance.staff', TRUE, TRUE, FALSE)
+                    ON CONFLICT (role_id, module_name) DO NOTHING
+                `, [attRoleId]);
+            }
+
+            const attUserRes = await client.query("SELECT id FROM app_users WHERE LOWER(username) = LOWER('Attendance') LIMIT 1");
+            if (attUserRes.rows.length === 0) {
+                const bcrypt = require('bcryptjs');
+                const salt = await bcrypt.genSalt(10);
+                const hashedPwd = await bcrypt.hash('Attendace@123', salt);
+                await client.query(
+                    `INSERT INTO app_users (username, password_hash, plain_password, full_name, email, role_id, is_active)
+                     VALUES ($1, $2, $3, $4, $5, $6, TRUE)`,
+                    ['Attendance', hashedPwd, 'Attendace@123', 'Attendance Boy', 'attendance@smartschool.com', attRoleId]
+                );
+            }
+        }
 
         const { syncAllSequences } = require('./utils/sequenceSync');
         await syncAllSequences(client);

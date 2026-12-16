@@ -240,7 +240,7 @@ router.delete('/:id', async (req, res) => {
         if (check.rows.length === 0) return res.status(404).json({ error: "Role not found", message: "Role not found" });
         
         const rName = check.rows[0].role_name;
-        if (check.rows[0].is_system_default || ['Administrator', 'Teacher', 'Accountant', 'Student'].includes(rName)) {
+        if (check.rows[0].is_system_default || ['Administrator', 'Teacher', 'Accountant', 'Student', 'Attendance Boy'].includes(rName)) {
             return res.status(403).json({ error: "Forbidden", message: "Cannot delete permanent system roles" });
         }
 

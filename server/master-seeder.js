@@ -122,13 +122,14 @@ async function runMasterSeeder() {
                 'Middle Head': 65,
                 'Matric Head': 65,
                 'Teacher': 50,
+                'Attendance Boy': 45,
                 'Accountant': 30,
                 'Assistant': 20,
                 'Student': 10
             };
 
             for (const [rName, rLevel] of Object.entries(roleLevels)) {
-                const isSystem = ['Administrator', 'Teacher', 'Accountant', 'Student'].includes(rName);
+                const isSystem = ['Administrator', 'Teacher', 'Accountant', 'Student', 'Attendance Boy'].includes(rName);
                 await pool.query(
                     `INSERT INTO app_roles (role_name, description, role_level, is_system_default, is_custom)
                      VALUES ($1, $2, $3, $4, $5)
@@ -147,6 +148,9 @@ async function runMasterSeeder() {
 
                 UPDATE app_roles SET dashboard_access = 'student' 
                 WHERE LOWER(role_name) LIKE '%student%';
+
+                UPDATE app_roles SET dashboard_access = 'attendance'
+                WHERE LOWER(role_name) IN ('attendance boy', 'attendance');
 
                 UPDATE app_roles SET dashboard_access = 'admin' 
                 WHERE LOWER(role_name) LIKE '%admin%' OR LOWER(role_name) LIKE '%principal%' OR LOWER(role_name) LIKE '%coordinator%' OR role_level >= 90;
@@ -177,6 +181,22 @@ async function runMasterSeeder() {
                     ['root', hashedPassword, 'root123', 'Root Administrator', 'root@smartschool.com', adminRoleId]
                 );
                 console.log("   ✓ Default Root user created (username: root, password: root123)");
+            }
+
+            // Seed Default Attendance Boy System User (NOT an employee)
+            const attRoleCheck = await pool.query("SELECT id FROM app_roles WHERE role_name = 'Attendance Boy'");
+            if (attRoleCheck.rows.length > 0) {
+                const attRoleId = attRoleCheck.rows[0].id;
+                const attUserCheck = await pool.query("SELECT id FROM app_users WHERE LOWER(username) = LOWER('Attendance')");
+                if (attUserCheck.rows.length === 0) {
+                    const salt = await bcrypt.genSalt(10);
+                    const hashedPassword = await bcrypt.hash('Attendace@123', salt);
+                    await pool.query(
+                        "INSERT INTO app_users (username, password_hash, plain_password, full_name, email, role_id, is_active) VALUES ($1, $2, $3, $4, $5, $6, TRUE)",
+                        ['Attendance', hashedPassword, 'Attendace@123', 'Attendance Boy', 'attendance@smartschool.com', attRoleId]
+                    );
+                    console.log("   ✓ Default Attendance user created (username: Attendance, password: Attendace@123)");
+                }
             }
 
             // Seed Core Role Permissions
@@ -220,6 +240,26 @@ async function runMasterSeeder() {
                         ON CONFLICT (role_id, module_name)
                         DO UPDATE SET can_read=true, can_write=true, can_delete=true;
                     `, [rId, mod]);
+                }
+            }
+
+            // Seed default Attendance Boy permissions ONLY if none are configured yet (preserve admin customizations)
+            const attBoyId = roleMap['Attendance Boy'];
+            if (attBoyId) {
+                const existingAttPerms = await pool.query("SELECT COUNT(*)::int AS cnt FROM role_permissions WHERE role_id = $1", [attBoyId]);
+                if ((existingAttPerms.rows[0]?.cnt || 0) === 0) {
+                    const defaultAttPerms = [
+                        { mod: 'dashboard', r: true, w: false, d: false },
+                        { mod: 'attendance.students', r: true, w: true, d: false },
+                        { mod: 'attendance.staff', r: true, w: true, d: false },
+                    ];
+                    for (const p of defaultAttPerms) {
+                        await pool.query(`
+                            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+                            VALUES ($1, $2, $3, $4, $5)
+                            ON CONFLICT (role_id, module_name) DO NOTHING;
+                        `, [attBoyId, p.mod, p.r, p.w, p.d]);
+                    }
                 }
             }
 

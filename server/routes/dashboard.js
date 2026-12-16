@@ -1202,4 +1202,201 @@ router.get('/daily-fee-receipts', async (req, res) => {
     }
 });
 
+// ============================================================
+//  ATTENDANCE BOY DASHBOARD  GET /dashboard/attendance?user_id=
+// ============================================================
+router.get('/attendance', async (req, res) => {
+    try {
+        const { user_id } = req.query;
+        const todayPKT = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' });
+
+        // Check if this user has explicit coordinator class/section delegations
+        let delegatedSections = [];
+        if (user_id) {
+            const delRes = await pool.query(`
+                SELECT DISTINCT aca.class_id, aca.section_id
+                FROM attendance_coordinator_assignments aca
+                JOIN employees e ON e.employee_id = aca.employee_id
+                WHERE e.app_user_id = $1
+            `, [user_id]);
+            delegatedSections = delRes.rows;
+        }
+        const hasDelegations = delegatedSections.length > 0;
+
+        // 1. Class/Section-wise Student Attendance Today
+        const classBreakdownRes = await pool.query(`
+            SELECT
+                c.class_id,
+                c.class_name,
+                sec.section_id,
+                sec.section_name,
+                COUNT(DISTINCT s.student_id) FILTER (WHERE LOWER(COALESCE(s.status, 'Active')) = 'active') AS total_students,
+                COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = $1::date AND sa.status = 'Present') AS present,
+                COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = $1::date AND sa.status = 'Absent') AS absent,
+                COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = $1::date AND sa.status = 'Leave') AS leave,
+                COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = $1::date AND sa.status = 'Late') AS late,
+                COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = $1::date) AS marked_count
+            FROM sections sec
+            JOIN classes c ON c.class_id = sec.class_id
+            LEFT JOIN students s ON s.class_id = c.class_id AND s.section_id = sec.section_id
+            LEFT JOIN student_attendance sa ON sa.student_id = s.student_id AND sa.attendance_date = $1::date
+            GROUP BY c.class_id, c.class_name, sec.section_id, sec.section_name
+            HAVING COUNT(DISTINCT s.student_id) FILTER (WHERE LOWER(COALESCE(s.status, 'Active')) = 'active') > 0
+            ORDER BY c.class_id ASC, sec.section_name ASC
+        `, [todayPKT]);
+
+        let classRows = classBreakdownRes.rows;
+        if (hasDelegations) {
+            const allowedKeys = new Set(delegatedSections.map(d => `${d.class_id}-${d.section_id}`));
+            classRows = classRows.filter(r => allowedKeys.has(`${r.class_id}-${r.section_id}`));
+        }
+
+        const class_breakdown = classRows.map(r => {
+            const total = parseInt(r.total_students || 0, 10);
+            const present = parseInt(r.present || 0, 10);
+            const absent = parseInt(r.absent || 0, 10);
+            const leave = parseInt(r.leave || 0, 10);
+            const late = parseInt(r.late || 0, 10);
+            const markedCount = parseInt(r.marked_count || 0, 10);
+            return {
+                class_id: r.class_id,
+                class_name: r.class_name,
+                section_id: r.section_id,
+                section_name: r.section_name,
+                total_students: total,
+                present,
+                absent,
+                leave,
+                late,
+                marked: markedCount > 0,
+                marked_count: markedCount
+            };
+        });
+
+        const totalStudents = class_breakdown.reduce((acc, r) => acc + r.total_students, 0);
+        const stuPresent = class_breakdown.reduce((acc, r) => acc + r.present, 0);
+        const stuAbsent = class_breakdown.reduce((acc, r) => acc + r.absent, 0);
+        const stuLeave = class_breakdown.reduce((acc, r) => acc + r.leave, 0);
+        const stuLate = class_breakdown.reduce((acc, r) => acc + r.late, 0);
+        const stuMarked = class_breakdown.reduce((acc, r) => acc + r.marked_count, 0);
+        const markedSections = class_breakdown.filter(r => r.marked).length;
+
+        // 2. Staff Attendance Today (respecting record_attendance toggle)
+        const staffDeptRes = await pool.query(`
+            SELECT
+                COALESCE(d.department_name, 'General Staff') AS department_name,
+                COUNT(DISTINCT e.employee_id) AS total_staff,
+                COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = $1::date AND sa.status = 'Present') AS present,
+                COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = $1::date AND sa.status = 'Absent') AS absent,
+                COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = $1::date AND sa.status = 'Leave') AS leave,
+                COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = $1::date) AS marked_count
+            FROM employees e
+            LEFT JOIN departments d ON e.department_id = d.department_id
+            LEFT JOIN staff_attendance sa ON sa.employee_id = e.employee_id AND sa.attendance_date = $1::date
+            WHERE e.status = 'Active'
+              AND (
+                  sa.attendance_id IS NOT NULL
+                  OR COALESCE(e.record_attendance, TRUE) = TRUE
+                  OR (e.attendance_disabled_at IS NOT NULL AND $1::date < e.attendance_disabled_at)
+              )
+            GROUP BY COALESCE(d.department_name, 'General Staff')
+            ORDER BY department_name ASC
+        `, [todayPKT]);
+
+        const staff_departments = staffDeptRes.rows.map(r => ({
+            department_name: r.department_name,
+            total_staff: parseInt(r.total_staff || 0, 10),
+            present: parseInt(r.present || 0, 10),
+            absent: parseInt(r.absent || 0, 10),
+            leave: parseInt(r.leave || 0, 10),
+            marked_count: parseInt(r.marked_count || 0, 10)
+        }));
+
+        const totalStaff = staff_departments.reduce((acc, r) => acc + r.total_staff, 0);
+        const staffPresent = staff_departments.reduce((acc, r) => acc + r.present, 0);
+        const staffAbsent = staff_departments.reduce((acc, r) => acc + r.absent, 0);
+        const staffLeave = staff_departments.reduce((acc, r) => acc + r.leave, 10 - 10 + 0); // clean integer sum
+        const staffMarked = staff_departments.reduce((acc, r) => acc + r.marked_count, 0);
+
+        // 3. Holiday Check Today
+        const holidayRes = await pool.query(`
+            SELECT title, holiday_type
+            FROM attendance_holidays
+            WHERE (
+                ($1::date >= start_date AND $1::date <= end_date)
+                OR (is_recurring_weekly = TRUE AND EXTRACT(DOW FROM $1::date) = recurring_day_of_week)
+            )
+            ORDER BY id ASC
+            LIMIT 2
+        `, [todayPKT]).catch(() => ({ rows: [] }));
+
+        // 4. Last 7 Days Attendance Trend
+        const trendRes = await pool.query(`
+            WITH days AS (
+                SELECT generate_series($1::date - INTERVAL '6 days', $1::date, INTERVAL '1 day')::date AS d
+            ),
+            stu AS (
+                SELECT attendance_date,
+                       COUNT(*) FILTER (WHERE status = 'Present') AS present,
+                       COUNT(*) FILTER (WHERE status = 'Absent') AS absent,
+                       COUNT(*) FILTER (WHERE status = 'Leave') AS leave
+                FROM student_attendance
+                WHERE attendance_date BETWEEN ($1::date - INTERVAL '6 days') AND $1::date
+                GROUP BY attendance_date
+            ),
+            stf AS (
+                SELECT attendance_date,
+                       COUNT(*) FILTER (WHERE status = 'Present') AS present,
+                       COUNT(*) FILTER (WHERE status = 'Absent') AS absent,
+                       COUNT(*) FILTER (WHERE status = 'Leave') AS leave
+                FROM staff_attendance
+                WHERE attendance_date BETWEEN ($1::date - INTERVAL '6 days') AND $1::date
+                GROUP BY attendance_date
+            )
+            SELECT TO_CHAR(days.d, 'YYYY-MM-DD') AS date,
+                   COALESCE(stu.present, 0)::int AS student_present,
+                   COALESCE(stu.absent, 0)::int AS student_absent,
+                   COALESCE(stu.leave, 0)::int AS student_leave,
+                   COALESCE(stf.present, 0)::int AS staff_present,
+                   COALESCE(stf.absent, 0)::int AS staff_absent,
+                   COALESCE(stf.leave, 0)::int AS staff_leave
+            FROM days
+            LEFT JOIN stu ON stu.attendance_date = days.d
+            LEFT JOIN stf ON stf.attendance_date = days.d
+            ORDER BY days.d ASC
+        `, [todayPKT]);
+
+        res.json({
+            date: todayPKT,
+            holidays: holidayRes.rows || [],
+            student_summary: {
+                total_students: totalStudents,
+                marked_students: stuMarked,
+                present: stuPresent,
+                absent: stuAbsent,
+                leave: stuLeave,
+                late: stuLate,
+                attendance_rate: totalStudents > 0 ? Math.round((stuPresent / totalStudents) * 100) : 0,
+                total_sections: class_breakdown.length,
+                marked_sections: markedSections,
+                pending_sections: Math.max(0, class_breakdown.length - markedSections)
+            },
+            staff_summary: {
+                total_staff: totalStaff,
+                marked_staff: staffMarked,
+                present: staffPresent,
+                absent: staffAbsent,
+                leave: staffLeave,
+                attendance_rate: totalStaff > 0 ? Math.round((staffPresent / totalStaff) * 100) : 0
+            },
+            class_breakdown,
+            staff_departments,
+            recent_trend: trendRes.rows
+        });
+    } catch (err) {
+        console.error('[Dashboard/Attendance]', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
 module.exports = router;

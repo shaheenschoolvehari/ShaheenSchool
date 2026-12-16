@@ -19,7 +19,7 @@ async function getUserContext(client, userId, employeeIdParam = null) {
     if (parsedUid) {
         const userRes = await client.query(
             `SELECT u.id, u.username, u.email, u.full_name, u.is_active, u.role_id,
-                    r.role_name, r.role_level
+                    r.role_name, r.role_level, r.dashboard_access
              FROM app_users u
              LEFT JOIN app_roles r ON r.id = u.role_id
              WHERE u.id = $1`,
@@ -131,8 +131,26 @@ function isAdminOrPrincipalUser(ctx) {
     return roleLevel >= 95 || ['administrator', 'administrative', 'admin', 'principal'].includes(roleName);
 }
 
+// Attendance Boy role check: allowed all classes by default unless explicit coordinator delegations exist
+function isAttendanceBoyUser(ctx) {
+    if (!ctx || !ctx.user) return false;
+    const roleName = String(ctx.user.role_name || '').trim().toLowerCase();
+    const dash = String(ctx.user.dashboard_access || '').trim().toLowerCase();
+    return dash === 'attendance' || roleName === 'attendance boy' || roleName === 'attendance';
+}
+
 async function canUserAccessClassAttendance(client, ctx, classId, sectionId) {
     if (ctx.isAdmin || ctx.isSupervisor) return true;
+
+    if (isAttendanceBoyUser(ctx)) {
+        if (!ctx.employeeId) return true;
+        const anyDelegation = await client.query(
+            `SELECT 1 FROM attendance_coordinator_assignments WHERE employee_id = $1 LIMIT 1`,
+            [ctx.employeeId]
+        );
+        if (anyDelegation.rows.length === 0) return true;
+    }
+
     if (!ctx.employeeId) return false;
 
     // 1. Check if assigned in coordinator assignments
@@ -1830,8 +1848,8 @@ router.get('/my-classes', async (req, res) => {
             const ctx = await getUserContext(client, user_id, employee_id);
             if (ctx.error) return res.status(ctx.error.status).json({ error: ctx.error.message });
 
-            // If Admin or Supervisor with broad access, return all classes and sections
-            if (ctx.isAdmin || ctx.isSupervisor) {
+            // If Admin, Supervisor, or non-restricted Attendance Boy, check/return classes accordingly
+            if (ctx.isAdmin || ctx.isSupervisor || (isAttendanceBoyUser(ctx) && !ctx.employeeId)) {
                 const allClasses = await client.query('SELECT class_id, class_name FROM classes ORDER BY class_id ASC');
                 const allSections = await client.query('SELECT section_id, section_name, class_id FROM sections ORDER BY class_id ASC, section_name ASC');
                 return res.json({
@@ -1843,6 +1861,23 @@ router.get('/my-classes', async (req, res) => {
 
             if (!ctx.employeeId) {
                 return res.json({ is_restricted: true, classes: [], sections: [] });
+            }
+
+            // If Attendance Boy has an employee record with 0 delegations, also return all classes
+            if (isAttendanceBoyUser(ctx)) {
+                const delCountRes = await client.query(
+                    `SELECT COUNT(*)::int AS cnt FROM attendance_coordinator_assignments WHERE employee_id = $1`,
+                    [ctx.employeeId]
+                );
+                if ((delCountRes.rows[0]?.cnt || 0) === 0) {
+                    const allClasses = await client.query('SELECT class_id, class_name FROM classes ORDER BY class_id ASC');
+                    const allSections = await client.query('SELECT section_id, section_name, class_id FROM sections ORDER BY class_id ASC, section_name ASC');
+                    return res.json({
+                        is_restricted: false,
+                        classes: allClasses.rows,
+                        sections: allSections.rows
+                    });
+                }
             }
 
             // Check Coordinator assignments + Class Teacher assignments + Subject Teacher assignments

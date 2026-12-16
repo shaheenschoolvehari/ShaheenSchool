@@ -30,6 +30,7 @@ const ROLE_LEVELS = [
     { value: 75, label: '75 - Coordinator', desc: 'Teaching + limited admin features' },
     { value: 65, label: '65 - Head Teacher', desc: 'Teaching features only' },
     { value: 50, label: '50 - Teacher', desc: 'Own classes only' },
+    { value: 45, label: '45 - Attendance Boy', desc: 'Daily student & staff attendance marking' },
     { value: 30, label: '30 - Accountant', desc: 'Finance features only' },
     { value: 20, label: '20 - Assistant', desc: 'Support staff (limited)' },
     { value: 10, label: '10 - Student', desc: 'Own data only' },
@@ -40,6 +41,7 @@ const DASHBOARD_OPTIONS = [
     { value: 'admin', label: 'Admin Executive Dashboard', desc: 'Full school overview, financial KPIs, collection charts & admin stats', icon: 'bi-speedometer2', color: '#6366f1' },
     { value: 'teacher', label: 'Teacher Academic Dashboard', desc: 'Assigned classes, student attendance & exam marks entry', icon: 'bi-journal-check', color: '#10b981' },
     { value: 'accountant', label: 'Accountant Finance Dashboard', desc: 'Fee collection, receipt printing, fee slips & expense tracking', icon: 'bi-cash-coin', color: '#f59e0b' },
+    { value: 'attendance', label: 'Attendance Boy Dashboard', desc: 'Daily student & staff attendance stats, pending classes & quick marking links', icon: 'bi-calendar2-check-fill', color: '#14b8a6' },
     { value: 'student', label: 'Student Portal Dashboard', desc: 'Student fee slips, attendance history & result cards', icon: 'bi-mortarboard', color: '#0ea5e9' },
     { value: 'generic', label: 'Generic Staff Dashboard', desc: 'Standard overview & quick action shortcuts for support staff', icon: 'bi-person-workspace', color: '#64748b' },
 ];
