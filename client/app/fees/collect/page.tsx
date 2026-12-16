@@ -2122,40 +2122,45 @@ export default function CollectFeePage() {
                         )}
                     </h6>
 
-                    {/* Right-corner Color Toggles */}
-                    <div className="d-flex flex-wrap align-items-center gap-1.5">
+                    {/* Right-corner Color Radio Toggles */}
+                    <div className="d-flex align-items-center gap-2" role="radiogroup" aria-label="Search filter mode">
                         {SEARCH_MODES.map(m => {
                             const isActive = searchMode === m.key;
                             return (
                                 <button
                                     key={m.key}
                                     type="button"
+                                    role="radio"
+                                    aria-checked={isActive}
+                                    aria-label={m.label}
                                     onClick={() => handleSearchModeSelect(m.key)}
-                                    className={`btn btn-sm search-mode-toggle d-inline-flex align-items-center gap-1.5 fw-semibold ${isActive ? 'active' : ''}`}
-                                    title={m.prefix ? `Click to filter by ${m.label} (auto-fills "${m.prefix}")` : `Click to filter by ${m.label}`}
+                                    className={`search-mode-toggle p-0 d-inline-flex align-items-center justify-content-center${isActive ? ' active' : ''}`}
+                                    title={m.prefix ? `${m.label} (auto-fills "${m.prefix}")` : m.label}
                                     style={{
-                                        borderRadius: '999px',
-                                        padding: '4px 11px',
-                                        fontSize: '0.75rem',
-                                        backgroundColor: isActive ? m.color : m.bg,
-                                        color: isActive ? '#ffffff' : m.color,
-                                        border: `1.5px solid ${isActive ? m.color : m.border}`,
-                                        boxShadow: isActive ? `0 3px 10px ${m.color}40` : 'none',
-                                        ['--toggle-color' as any]: m.color
+                                        width: 22,
+                                        height: 22,
+                                        borderRadius: '50%',
+                                        backgroundColor: m.color,
+                                        border: isActive ? '2px solid #ffffff' : '2px solid transparent',
+                                        boxShadow: isActive
+                                            ? `0 0 0 2.5px ${m.color}, 0 3px 8px ${m.color}44`
+                                            : '0 1px 4px rgba(0,0,0,0.18)',
+                                        transform: isActive ? 'scale(1.12)' : 'scale(1)',
+                                        cursor: 'pointer',
+                                        outline: 'none'
                                     }}
                                 >
-                                    <span
-                                        style={{
-                                            width: 8,
-                                            height: 8,
-                                            borderRadius: '50%',
-                                            backgroundColor: isActive ? '#ffffff' : m.color,
-                                            display: 'inline-block',
-                                            flexShrink: 0
-                                        }}
-                                    />
-                                    <i className={`bi ${m.icon}`} style={{ fontSize: '0.72rem' }} />
-                                    <span>{m.label}</span>
+                                    {isActive && (
+                                        <span
+                                            style={{
+                                                width: 7,
+                                                height: 7,
+                                                borderRadius: '50%',
+                                                backgroundColor: '#ffffff',
+                                                display: 'block'
+                                            }}
+                                        />
+                                    )}
                                 </button>
                             );
                         })}
@@ -2167,12 +2172,19 @@ export default function CollectFeePage() {
                                     setSearch('');
                                     setTimeout(() => searchInputRef.current?.focus(), 0);
                                 }}
-                                className="btn btn-sm btn-outline-secondary rounded-pill d-inline-flex align-items-center gap-1 px-2.5 py-1"
-                                style={{ fontSize: '0.73rem' }}
-                                title="Reset to search all fields"
+                                className="btn btn-sm p-0 d-inline-flex align-items-center justify-content-center text-muted"
+                                style={{
+                                    width: 22,
+                                    height: 22,
+                                    borderRadius: '50%',
+                                    border: '1.5px solid #cbd5e1',
+                                    backgroundColor: '#f8fafc',
+                                    fontSize: '0.68rem'
+                                }}
+                                title="Reset filter"
+                                aria-label="Reset filter"
                             >
-                                <i className="bi bi-arrow-counterclockwise" />
-                                <span>All</span>
+                                <i className="bi bi-x-lg" />
                             </button>
                         )}
                     </div>

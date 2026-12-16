@@ -1044,10 +1044,10 @@ html, body { overflow-x: hidden; }
   box-shadow: 0 4px 12px rgba(254, 127, 45, 0.32);
 }
 .search-mode-toggle {
-  transition: transform 0.15s ease, box-shadow 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+  transition: transform 0.16s ease, box-shadow 0.18s ease, opacity 0.16s ease;
 }
 .search-mode-toggle:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 10px rgba(35, 61, 77, 0.14) !important;
+  transform: scale(1.16) !important;
+  opacity: 0.95;
 }
 
