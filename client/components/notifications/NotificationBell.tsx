@@ -220,28 +220,28 @@ export function NotificationBell({ role = 'all', familyId = '', userId = '', stu
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    width: isLight ? 40 : 42,
-                    height: isLight ? 40 : 42,
-                    minWidth: isLight ? 40 : 42,
-                    maxWidth: isLight ? 40 : 42,
+                    width: isLight ? 38 : 42,
+                    height: isLight ? 38 : 42,
+                    minWidth: isLight ? 38 : 42,
+                    maxWidth: isLight ? 38 : 42,
                     boxSizing: 'border-box',
-                    borderRadius: 14,
+                    borderRadius: isLight ? 12 : 14,
                     background: isLight
-                        ? (open ? 'rgba(33,94,97,0.18)' : 'rgba(33,94,97,0.09)')
+                        ? (open ? 'rgba(33,94,97,0.10)' : 'transparent')
                         : (open ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.15)'),
-                    border: isLight ? '1px solid rgba(33,94,97,0.2)' : '1px solid rgba(255,255,255,0.25)',
-                    color: isLight ? '#215E61' : '#ffffff',
+                    border: isLight ? 'none' : '1px solid rgba(255,255,255,0.25)',
+                    color: isLight ? '#1e3848' : '#ffffff',
                     cursor: 'pointer',
-                    backdropFilter: 'blur(8px)',
-                    WebkitBackdropFilter: 'blur(8px)',
-                    boxShadow: isLight ? '0 2px 10px rgba(35,61,77,0.08)' : '0 4px 12px rgba(0,0,0,0.12)',
+                    backdropFilter: isLight ? 'none' : 'blur(8px)',
+                    WebkitBackdropFilter: isLight ? 'none' : 'blur(8px)',
+                    boxShadow: isLight ? 'none' : '0 4px 12px rgba(0,0,0,0.12)',
                     transition: 'all 0.2s ease',
                     flexShrink: 0,
                 }}
                 onMouseEnter={e => (e.currentTarget.style.transform = 'translateY(-1px)')}
                 onMouseLeave={e => (e.currentTarget.style.transform = 'none')}
             >
-                <i className="bi bi-bell-fill" style={{ fontSize: 17, color: isLight ? '#215E61' : '#ffffff' }} />
+                <i className="bi bi-bell-fill" style={{ fontSize: isLight ? 19 : 18, color: isLight ? '#1e3848' : '#ffffff' }} />
 
                 {/* Animated Unread Badge Counter */}
                 {unreadCount > 0 && (

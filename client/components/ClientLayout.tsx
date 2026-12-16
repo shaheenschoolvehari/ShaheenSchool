@@ -247,6 +247,66 @@ const NAV_PERMISSION_MAP: Record<string, string> = {
   '/settings/system': 'settings.system',
 };
 
+const SUB_ICON_MAP: Record<string, string> = {
+  '/': 'bi-house-door-fill',
+  '/students/admission': 'bi-person-plus-fill',
+  '/students/import': 'bi-file-earmark-arrow-up-fill',
+  '/students/details': 'bi-person-lines-fill',
+  '/students/families': 'bi-people-fill',
+  '/academic/classes': 'bi-building-fill',
+  '/academic/sections': 'bi-diagram-3-fill',
+  '/academic/subjects': 'bi-book-half',
+  '/academic/teachers': 'bi-person-workspace',
+  '/academic/promotion': 'bi-graph-up-arrow',
+  '/hrm/departments': 'bi-diagram-2-fill',
+  '/hrm/employees': 'bi-person-vcard-fill',
+  '/examination/marks': 'bi-pencil-square',
+  '/examination/result-card': 'bi-award-fill',
+  '/examination/marks-sheet': 'bi-file-earmark-spreadsheet-fill',
+  '/examination/test-marking': 'bi-check2-square',
+  '/examination/approvals': 'bi-patch-check-fill',
+  '/expenses/add': 'bi-plus-circle-fill',
+  '/expenses/list': 'bi-receipt',
+  '/expenses/categories': 'bi-tags-fill',
+  '/fees/generate': 'bi-file-earmark-plus-fill',
+  '/fees/print': 'bi-printer-fill',
+  '/fees/collect': 'bi-cash-coin',
+  '/fees/admission': 'bi-currency-exchange',
+  '/fees/exam-collection': 'bi-journal-check',
+  '/fees/plans': 'bi-card-checklist',
+  '/fees/heads': 'bi-list-columns-reverse',
+  '/fees/opening-balance': 'bi-wallet-fill',
+  '/attendance/students': 'bi-person-check-fill',
+  '/attendance/students/history': 'bi-clock-history',
+  '/attendance/staff': 'bi-person-badge-fill',
+  '/attendance/staff/history': 'bi-calendar2-week-fill',
+  '/attendance/settings/students': 'bi-sliders2',
+  '/reports/monthly': 'bi-calendar-month-fill',
+  '/reports/students': 'bi-file-person-fill',
+  '/reports/results': 'bi-trophy-fill',
+  '/reports/expenses': 'bi-pie-chart-fill',
+  '/reports/family-fee': 'bi-journal-text',
+  '/reports/admission': 'bi-bar-chart-steps',
+  '/settings/general': 'bi-building-gear',
+  '/settings/academic': 'bi-calendar-range-fill',
+  '/settings/roles': 'bi-shield-lock-fill',
+  '/settings/users': 'bi-person-fill-gear',
+  '/settings/system': 'bi-cpu-fill',
+};
+
+const MODULE_ACCENT_MAP: Record<string, { bg: string; color: string }> = {
+  dashboard: { bg: 'rgba(33, 94, 97, 0.12)', color: '#215E61' },
+  students: { bg: 'rgba(37, 99, 235, 0.11)', color: '#2563eb' },
+  academic: { bg: 'rgba(124, 58, 237, 0.11)', color: '#7c3aed' },
+  hrm: { bg: 'rgba(8, 145, 178, 0.11)', color: '#0891b2' },
+  examination: { bg: 'rgba(217, 119, 6, 0.12)', color: '#d97706' },
+  expenses: { bg: 'rgba(220, 38, 38, 0.10)', color: '#dc2626' },
+  fees: { bg: 'rgba(22, 163, 74, 0.11)', color: '#16a34a' },
+  attendance: { bg: 'rgba(254, 127, 45, 0.13)', color: '#e86a17' },
+  reports: { bg: 'rgba(79, 70, 229, 0.11)', color: '#4f46e5' },
+  settings: { bg: 'rgba(71, 85, 105, 0.11)', color: '#475569' },
+};
+
 function getInitials(name: string) {
   return name.split(' ').filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
 }
@@ -465,6 +525,7 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
   }, [isMobile, startNav]);
 
   const expanded = isMobile ? open : (isPinned || isHovered);
+  const showSidebarContent = isMobile || expanded;
 
   return (
     <>
@@ -481,7 +542,12 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
 
       {/* Mobile iPhone-style frosted top bar */}
       <header className="sl-topbar">
-        <button type="button" onClick={() => setOpen(true)} className="sl-hamburger" aria-label="Open Navigation Drawer">
+        <button
+          type="button"
+          onClick={() => { setSheetOpen(false); setOpen(true); }}
+          className="sl-hamburger"
+          aria-label="Open Navigation Drawer"
+        >
           <i className="bi bi-list" />
         </button>
         <Link href="/" onClick={() => { setActivePath('/'); startNav(); }} className="sl-topbar-center" style={{ textDecoration: 'none' }}>
@@ -500,8 +566,8 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
         </div>
       </header>
 
-      {/* Mobile overlay */}
-      {isMobile && open && <div className="sl-overlay" onClick={() => setOpen(false)} />}
+      {/* Mobile overlay (always mounted on mobile for smooth fade in/out) */}
+      {isMobile && <div className={`sl-overlay${open ? ' is-open' : ''}`} onClick={() => setOpen(false)} aria-hidden={!open} />}
 
       {/* ══════ SIDEBAR ══════ */}
       <aside
@@ -562,18 +628,18 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
                     title={!expanded ? g.label : undefined}
                   >
                     <i className={`bi ${g.icon} sl-icon`} />
-                    {expanded && <span className="sl-label">{g.label}</span>}
-                    {expanded && <i className={`bi bi-chevron-down sl-chevron${isOpen ? ' sl-chevron-open' : ''}`} />}
+                    {showSidebarContent && <span className="sl-label">{g.label}</span>}
+                    {showSidebarContent && <i className={`bi bi-chevron-down sl-chevron${isOpen ? ' sl-chevron-open' : ''}`} />}
                   </button>
                 ) : (
                   <Link href={g.href} onClick={() => handleLinkClick(g)} style={{ textDecoration: 'none', display: 'block' }}>
                     <div className={`sl-item${active ? ' sl-active' : ''}`} title={!expanded ? g.label : undefined}>
                       <i className={`bi ${g.icon} sl-icon`} />
-                      {expanded && <span className="sl-label">{g.label}</span>}
+                      {showSidebarContent && <span className="sl-label">{g.label}</span>}
                     </div>
                   </Link>
                 )}
-                {hasSubs && expanded && isOpen && (
+                {hasSubs && showSidebarContent && isOpen && (
                   <ul className="sl-sub">
                     {g.subs!.map(s => (
                       <li key={s.href}>
@@ -634,7 +700,7 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
         {/* Right-most Modules / All Pages Bottom Sheet trigger */}
         <button
           type="button"
-          onClick={() => setSheetOpen(prev => !prev)}
+          onClick={() => { setOpen(false); setSheetOpen(prev => !prev); }}
           className={`sl-bottom-item sl-bottom-more${sheetOpen ? ' is-active' : ''}`}
           aria-expanded={sheetOpen}
           aria-label="All Modules"
@@ -646,7 +712,7 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
         </button>
       </nav>
 
-      {/* Animated Modules Bottom Sheet (section / module wise) */}
+      {/* Animated Modules Bottom Sheet (section / module wise, icon top + compact label below) */}
       <div
         className={`sl-sheet-backdrop${sheetOpen ? ' is-open' : ''}`}
         onClick={() => setSheetOpen(false)}
@@ -667,13 +733,13 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
           <div className="sl-sheet-user">
             <div className="sl-sheet-avatar">{getInitials(user?.full_name || 'U')}</div>
             <div style={{ minWidth: 0 }}>
-              <div className="sl-sheet-title">All Modules & Pages</div>
+              <div className="sl-sheet-title">Modules &amp; Shortcuts</div>
               <div className="sl-sheet-subtitle">
                 {user?.full_name || 'User'} • {user?.role_name || 'Portal'}
               </div>
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             {user && (
               <button
                 type="button"
@@ -700,12 +766,11 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
           {visibleGroups.map(g => {
             const pages = g.subs ? g.subs : [{ label: g.label, href: g.href }];
             const groupActive = isActive(g);
+            const accent = MODULE_ACCENT_MAP[g.key] || { bg: 'rgba(33, 94, 97, 0.11)', color: '#215E61' };
             return (
               <div key={g.key} className={`sl-sheet-module${groupActive ? ' is-module-active' : ''}`}>
                 <div className="sl-sheet-module-head">
-                  <div className="sl-sheet-module-icon">
-                    <i className={`bi ${g.icon}`} />
-                  </div>
+                  <span className="sl-sheet-module-dot" style={{ background: accent.color }} />
                   <span className="sl-sheet-module-title">{g.label}</span>
                   <span className="sl-sheet-module-count">{pages.length}</span>
                 </div>
@@ -714,6 +779,7 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
                     const isCurrent = p.href === '/'
                       ? activePath === '/'
                       : (activePath === p.href || activePath.startsWith(p.href + '/'));
+                    const tileIcon = SUB_ICON_MAP[p.href] || g.icon;
                     return (
                       <Link
                         key={p.href}
@@ -726,8 +792,11 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
                         }}
                         className={`sl-sheet-tile${isCurrent ? ' is-current' : ''}`}
                       >
-                        <span className="sl-sheet-tile-dot">
-                          <i className={`bi ${g.icon}`} />
+                        <span
+                          className="sl-sheet-tile-icon"
+                          style={!isCurrent ? { background: accent.bg, color: accent.color } : undefined}
+                        >
+                          <i className={`bi ${tileIcon}`} />
                         </span>
                         <span className="sl-sheet-tile-label">{p.label}</span>
                       </Link>
