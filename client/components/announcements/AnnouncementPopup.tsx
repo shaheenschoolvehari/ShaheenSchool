@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { getAnnouncementType } from '@/components/announcements/announcementMeta';
 
@@ -20,38 +21,46 @@ type AnnouncementPopupItem = {
   created_by_role_name?: string;
 };
 
-const PRIORITY_META: Record<string, { label: string; color: string; bg: string; icon: string }> = {
-  urgent: { label: 'Urgent', color: '#dc2626', bg: '#fef2f2', icon: 'bi-exclamation-octagon-fill' },
-  important: { label: 'Important', color: '#c2410c', bg: '#fff7ed', icon: 'bi-exclamation-triangle-fill' },
-  normal: { label: 'Notice', color: '#215E61', bg: '#ecfeff', icon: 'bi-megaphone-fill' },
-  info: { label: 'Info', color: '#0284c7', bg: '#e0f2fe', icon: 'bi-info-circle-fill' },
-};
-
 export function AnnouncementPopup() {
   const { user, isLoggedIn } = useAuth();
   const [queue, setQueue] = useState<AnnouncementPopupItem[]>([]);
   const [index, setIndex] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => { setMounted(true); }, []);
 
   const loadPopups = useCallback(async () => {
     if (!user?.id) return;
     try {
-      const res = await fetch(`${API}/announcements/active-popups?user_id=${user.id}`);
+      const params = new URLSearchParams({ user_id: String(user.id) });
+      if (user.student_id) params.append('student_id', String(user.student_id));
+      if (user.family_id) params.append('family_id', String(user.family_id));
+      const res = await fetch(`${API}/announcements/active-popups?${params.toString()}`);
       if (!res.ok) return;
       const data = await res.json();
       const list: AnnouncementPopupItem[] = data.popups || [];
       setQueue(list);
-      setIndex(0);
+      setIndex((i) => {
+        const currentId = queue[i]?.announcement_id;
+        if (!currentId) return 0;
+        const nextIdx = list.findIndex((n) => n.announcement_id === currentId);
+        return nextIdx >= 0 ? nextIdx : 0;
+      });
     } catch {
       /* silent */
     }
-  }, [user?.id]);
+  }, [user?.id, user?.student_id, user?.family_id]);
 
   useEffect(() => {
     if (!isLoggedIn || !user?.id) return;
     loadPopups();
-    const t = setInterval(loadPopups, 20000);
-    return () => clearInterval(t);
+    const retry = setTimeout(loadPopups, 2000);
+    const interval = setInterval(loadPopups, 12000);
+    return () => {
+      clearTimeout(retry);
+      clearInterval(interval);
+    };
   }, [isLoggedIn, user?.id, loadPopups]);
 
   const current = queue[index] || null;
@@ -74,16 +83,15 @@ export function AnnouncementPopup() {
     setBusy(false);
   };
 
-  if (!current) return null;
+  if (!mounted || !current) return null;
 
   const typeMeta = getAnnouncementType(current.category);
-  const meta = PRIORITY_META[current.priority] || { label: typeMeta.label, color: typeMeta.color, bg: typeMeta.bg, icon: typeMeta.icon };
   const remaining = queue.length;
 
-  return (
+  return createPortal(
     <div className="ann-popup-overlay" role="dialog" aria-modal="true" aria-labelledby="ann-popup-title">
       <div className="ann-popup-card">
-        <div className="ann-popup-hero" style={{ borderTopColor: meta.color }}>
+        <div className="ann-popup-hero" style={{ borderTopColor: typeMeta.color }}>
           <div className="ann-popup-hero-row">
             <div className="ann-popup-badge" style={{ background: typeMeta.bg, color: typeMeta.color }}>
               <i className={`bi ${typeMeta.icon}`} />
@@ -118,108 +126,7 @@ export function AnnouncementPopup() {
           </button>
         </div>
       </div>
-      <style jsx>{`
-        .ann-popup-overlay {
-          position: fixed;
-          inset: 0;
-          z-index: 4000;
-          background: rgba(15, 23, 42, 0.55);
-          backdrop-filter: blur(6px);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 16px;
-        }
-        .ann-popup-card {
-          width: min(560px, 100%);
-          background: #fff;
-          border-radius: 20px;
-          overflow: hidden;
-          box-shadow: 0 24px 60px rgba(0,0,0,0.28);
-          animation: annPopIn 0.22s ease-out;
-        }
-        .ann-popup-hero {
-          background: linear-gradient(135deg, #1e3644 0%, #195053 100%);
-          color: #fff;
-          padding: 22px 22px 18px;
-          border-top: 6px solid #215E61;
-        }
-        .ann-popup-hero-row {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          margin-bottom: 10px;
-        }
-        .ann-popup-badge {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          font-size: 11px;
-          font-weight: 800;
-          letter-spacing: 0.04em;
-          text-transform: uppercase;
-          padding: 4px 10px;
-          border-radius: 999px;
-        }
-        .ann-popup-count {
-          font-size: 11px;
-          color: rgba(255,255,255,0.75);
-          font-weight: 600;
-        }
-        .ann-popup-kicker {
-          font-size: 11px;
-          letter-spacing: 0.12em;
-          text-transform: uppercase;
-          opacity: 0.72;
-          font-weight: 700;
-        }
-        .ann-popup-hero h3 {
-          font-size: 1.35rem;
-          font-weight: 800;
-          margin: 6px 0 10px;
-          line-height: 1.3;
-        }
-        .ann-popup-meta {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 10px;
-          font-size: 12px;
-          opacity: 0.85;
-        }
-        .ann-popup-body {
-          padding: 20px 22px 8px;
-          max-height: min(42vh, 360px);
-          overflow-y: auto;
-        }
-        .ann-popup-body p {
-          white-space: pre-wrap;
-          color: #334155;
-          font-size: 14.5px;
-          line-height: 1.55;
-          margin: 0;
-        }
-        .ann-popup-window {
-          margin-top: 14px;
-          background: #f8fafc;
-          border: 1px solid #e2e8f0;
-          border-radius: 10px;
-          padding: 8px 12px;
-          font-size: 12px;
-          color: #475569;
-          display: flex;
-          align-items: center;
-          gap: 8px;
-        }
-        .ann-popup-actions {
-          padding: 16px 22px 20px;
-          display: flex;
-          justify-content: flex-end;
-        }
-        @keyframes annPopIn {
-          from { transform: translateY(12px) scale(0.98); opacity: 0; }
-          to { transform: none; opacity: 1; }
-        }
-      `}</style>
-    </div>
+    </div>,
+    document.body
   );
 }

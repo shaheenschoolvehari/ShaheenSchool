@@ -17,9 +17,11 @@ function isBroadcaster(ctx) {
     return false;
 }
 
-async function getActorContext(userId, clientOrPool = pool) {
+async function getActorContext(userId, clientOrPool = pool, extras = {}) {
     const parsedId = parseInt(userId, 10);
     if (!parsedId) return null;
+    const extraStudentId = extras.studentId ? parseInt(extras.studentId, 10) : null;
+    const extraFamilyId = extras.familyId ? String(extras.familyId).trim() : null;
 
     const userRes = await clientOrPool.query(
         `SELECT u.id, u.full_name, u.email, u.role_id, u.is_active,
@@ -78,8 +80,11 @@ async function getActorContext(userId, clientOrPool = pool) {
                     s.first_name, s.last_name, s.status
              FROM students s
              WHERE s.user_id = $1
+                OR ($2::int IS NOT NULL AND s.student_id = $2)
+                OR ($3::text IS NOT NULL AND s.family_id = $3 AND LOWER(COALESCE(s.status, 'Active')) = 'active')
+             ORDER BY CASE WHEN s.user_id = $1 THEN 0 WHEN $2::int IS NOT NULL AND s.student_id = $2 THEN 1 ELSE 2 END
              LIMIT 1`,
-            [parsedId]
+            [parsedId, extraStudentId, extraFamilyId]
         );
         student = stuRes.rows[0] || null;
     } catch (e) {
@@ -163,12 +168,11 @@ function audienceMatchSql(alias, ctx, params, startIdx) {
         parts.push(`${a}.target_type = 'all_students'`);
 
         if (ctx.classId) {
-            parts.push(`(${a}.target_type IN ('class', 'section') AND ${a}.class_id = $${idx++} AND ${a}.section_id IS NULL)`);
+            parts.push(`(${a}.target_type IN ('class', 'section') AND ${a}.class_id = $${idx++} AND (${a}.section_id IS NULL${ctx.sectionId ? ` OR ${a}.section_id = $${idx}` : ''}))`);
             params.push(ctx.classId);
             if (ctx.sectionId) {
-                parts.push(`(${a}.target_type IN ('class', 'section') AND ${a}.class_id = $${idx} AND ${a}.section_id = $${idx + 1})`);
-                params.push(ctx.classId, ctx.sectionId);
-                idx += 2;
+                params.push(ctx.sectionId);
+                idx += 1;
             }
         }
     }

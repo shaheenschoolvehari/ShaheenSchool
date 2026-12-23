@@ -32,7 +32,10 @@ async function requireActor(req, res) {
         res.status(400).json({ error: 'user_id is required' });
         return null;
     }
-    const ctx = await getActorContext(userId);
+    const ctx = await getActorContext(userId, pool, {
+        studentId: req.query.student_id || req.body?.student_id,
+        familyId: req.query.family_id || req.body?.family_id,
+    });
     if (!ctx || !ctx.isActive) {
         res.status(401).json({ error: 'Invalid or inactive user' });
         return null;
@@ -315,8 +318,24 @@ router.get('/active-popups', async (req, res) => {
         const ctx = await requireActor(req, res);
         if (!ctx) return;
 
-        const params = [];
-        const { clause, nextIdx } = audienceMatchSql('t', ctx, params, 1);
+        const params = [ctx.userId];
+        let idx = 2;
+        let deliveryExtra = '';
+        let notifExtra = '';
+        if (ctx.studentId) {
+            deliveryExtra += ` OR d.student_id = $${idx}`;
+            notifExtra += ` OR n.student_id = $${idx}`;
+            params.push(ctx.studentId);
+            idx += 1;
+        }
+        if (ctx.familyId) {
+            deliveryExtra += ` OR d.family_id = $${idx}`;
+            notifExtra += ` OR n.family_id = $${idx}`;
+            params.push(ctx.familyId);
+            idx += 1;
+        }
+
+        const { clause, nextIdx } = audienceMatchSql('t', ctx, params, idx);
         params.push(ctx.userId);
         const userParam = nextIdx;
 
@@ -328,10 +347,22 @@ router.get('/active-popups', async (req, res) => {
             LEFT JOIN app_users u ON ann.created_by = u.id
             LEFT JOIN app_roles r ON u.role_id = r.id
             WHERE ann.status = 'published'
-              AND ann.show_as_popup = TRUE
-              AND (ann.starts_at IS NULL OR ann.starts_at <= NOW())
+              AND COALESCE(ann.show_as_popup, TRUE) = TRUE
               AND (ann.ends_at IS NULL OR ann.ends_at > NOW())
-              AND ${clause}
+              AND (ann.starts_at IS NULL OR ann.starts_at <= NOW() + INTERVAL '12 hours' OR ann.published_at IS NOT NULL)
+              AND (
+                EXISTS (
+                    SELECT 1 FROM announcement_deliveries d
+                    WHERE d.announcement_id = ann.announcement_id
+                      AND (d.user_id = $1 ${deliveryExtra})
+                )
+                OR EXISTS (
+                    SELECT 1 FROM notifications n
+                    WHERE n.announcement_id = ann.announcement_id
+                      AND (n.user_id = $1 ${notifExtra})
+                )
+                OR ${clause}
+              )
               AND NOT EXISTS (
                   SELECT 1 FROM announcement_reads ar
                   WHERE ar.announcement_id = ann.announcement_id
@@ -562,7 +593,7 @@ router.post('/', async (req, res) => {
         const cat = VALID_CATEGORIES.includes(category) ? category : 'general';
         const mode = VALID_PUBLISH_MODES.includes(publish_mode) ? publish_mode : 'now';
         const scheduledAt = parseDate(scheduled_at);
-        const startsAt = parseDate(starts_at) || scheduledAt || (mode === 'now' ? new Date() : null);
+        const startsAt = parseDate(starts_at) || (mode === 'scheduled' ? scheduledAt : null);
         const endsAt = parseDate(ends_at);
 
         if (mode === 'scheduled' && !scheduledAt) {
