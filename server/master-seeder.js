@@ -300,6 +300,19 @@ async function runMasterSeeder() {
                 ALTER TABLE school_settings ALTER COLUMN logo_url TYPE TEXT;
             `);
 
+            await pool.query(`
+                CREATE TABLE IF NOT EXISTS id_card_settings (
+                    card_type VARCHAR(20) PRIMARY KEY,
+                    design_key VARCHAR(50) NOT NULL DEFAULT 'emerald',
+                    valid_until DATE,
+                    layout_json JSONB NOT NULL DEFAULT '{"showPhoto":true,"cardsPerRow":2,"nameSize":"regular"}'::jsonb,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                INSERT INTO id_card_settings (card_type, design_key)
+                VALUES ('student', 'emerald'), ('employee', 'executive')
+                ON CONFLICT (card_type) DO NOTHING;
+            `);
+
             const ssCheck = await pool.query("SELECT * FROM school_settings LIMIT 1");
             if (ssCheck.rows.length === 0) {
                 await pool.query(`

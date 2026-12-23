@@ -38,6 +38,22 @@ export default function HRMPage() {
                         </div>
                     </Link>
                 </div>
+
+                <div className="col-md-6 col-lg-5">
+                    <Link href="/hrm/id-cards" className="text-decoration-none">
+                        <div className="card h-100 border-0 shadow-sm hover-card">
+                            <div className="card-body p-4 d-flex align-items-center">
+                                <div className="bg-warning-subtle p-3 rounded-circle me-3">
+                                    <i className="bi bi-person-badge fs-3 text-warning"></i>
+                                </div>
+                                <div>
+                                    <h5 className="card-title fw-bold text-dark mb-1">Staff Cards</h5>
+                                    <p className="card-text text-muted">Design layouts and print employee ID cards by job role.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </Link>
+                </div>
             </div>
 
             <style jsx>{`

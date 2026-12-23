@@ -158,7 +158,7 @@ const NAV_GROUPS: NavGroup[] = [
   { key: 'dashboard', label: 'Dashboard', icon: 'bi-speedometer2', href: '/' },
   {
     key: 'students', label: 'Students', icon: 'bi-people-fill', href: '/students/details', permission: 'students',
-    subs: [{ label: 'New Admission', href: '/students/admission' }, { label: 'Import Students', href: '/students/import' }, { label: 'Students Details', href: '/students/details' }, { label: 'Family Directory', href: '/students/families' }]
+    subs: [{ label: 'New Admission', href: '/students/admission' }, { label: 'Import Students', href: '/students/import' }, { label: 'Students Details', href: '/students/details' }, { label: 'Family Directory', href: '/students/families' }, { label: 'School Cards', href: '/students/id-cards' }]
   },
   {
     key: 'academic', label: 'Academic', icon: 'bi-mortarboard-fill', href: '/academic/classes', permission: 'academic',
@@ -166,7 +166,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     key: 'hrm', label: 'HR Management', icon: 'bi-person-badge-fill', href: '/hrm', permission: 'hrm',
-    subs: [{ label: 'Departments', href: '/hrm/departments' }, { label: 'Employees', href: '/hrm/employees' }]
+    subs: [{ label: 'Departments', href: '/hrm/departments' }, { label: 'Employees', href: '/hrm/employees' }, { label: 'Staff Cards', href: '/hrm/id-cards' }]
   },
   {
     key: 'examination', label: 'Examination', icon: 'bi-clipboard-check-fill', href: '/examination/marks', permission: '__exam__',
@@ -212,6 +212,7 @@ const NAV_PERMISSION_MAP: Record<string, string> = {
   '/students/import': 'students.import',
   '/students/details': 'students.details',
   '/students/families': 'students.families',
+  '/students/id-cards': 'students.id-cards',
   '/academic/classes': 'academic.classes',
   '/academic/sections': 'academic.sections',
   '/academic/subjects': 'academic.subjects',
@@ -224,6 +225,7 @@ const NAV_PERMISSION_MAP: Record<string, string> = {
   '/examination/approvals': 'academic.examination.approvals',
   '/hrm/departments': 'hrm.departments',
   '/hrm/employees': 'hrm.employees',
+  '/hrm/id-cards': 'hrm.id-cards',
   '/expenses/add': 'expenses.add',
   '/expenses/list': 'expenses.list',
   '/expenses/categories': 'expenses.categories',
@@ -264,6 +266,7 @@ const SUB_ICON_MAP: Record<string, string> = {
   '/students/import': 'bi-file-earmark-arrow-up-fill',
   '/students/details': 'bi-person-lines-fill',
   '/students/families': 'bi-people-fill',
+  '/students/id-cards': 'bi-person-badge-fill',
   '/academic/classes': 'bi-building-fill',
   '/academic/sections': 'bi-diagram-3-fill',
   '/academic/subjects': 'bi-book-half',
@@ -271,6 +274,7 @@ const SUB_ICON_MAP: Record<string, string> = {
   '/academic/promotion': 'bi-graph-up-arrow',
   '/hrm/departments': 'bi-diagram-2-fill',
   '/hrm/employees': 'bi-person-vcard-fill',
+  '/hrm/id-cards': 'bi-person-badge',
   '/examination/marks': 'bi-pencil-square',
   '/examination/result-card': 'bi-award-fill',
   '/examination/marks-sheet': 'bi-file-earmark-spreadsheet-fill',

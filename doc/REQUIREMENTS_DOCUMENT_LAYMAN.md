@@ -106,6 +106,17 @@ System ko:
 - student credentials generate karna
 - password reset/change allow karna
 
+### 6.5 Student School Cards
+
+System ko `/students/id-cards` par student ID cards dena hoga:
+
+- multiple default card designs / layouts choose karna
+- school logo, school name, student name, class-section aur valid-until date card par show karna
+- cards class aur section ke hisab se group karke dikhana
+- valid date save karna (default active academic year end)
+- print support
+- design engine: har template ke colors, portrait/landscape, size (mm), photo shape/position customize karna; school color scheme apply aur reset; settings school-wise save
+
 ---
 
 ## 7) Family & Sibling Requirements
@@ -256,6 +267,7 @@ System ko:
 - employees add/edit/delete/status manage karna
 - employee detail and attendance history show karna
 - optional employee portal account linkage support karna
+- `/hrm/id-cards` par employee ID cards: alag default designs, school logo/name, employee name, job role/designation, valid-until date, designation-wise grouping + print, aur same design engine (colors, portrait/landscape, dimensions)
 
 ---
 
@@ -458,7 +470,7 @@ System should be:
 - [x] Auth/Login
 - [x] Role/Permission/User management
 - [x] Dashboards
-- [x] Students (profile, credentials, edit, admission, family link)
+- [x] Students (profile, credentials, edit, admission, family link, school cards)
 - [x] Family/Sibling
 - [x] Academic setup
 - [x] Promotion
@@ -468,7 +480,7 @@ System should be:
 - [x] Opening balance
 - [x] Exam fee collection
 - [x] Exams/marks/result cards & **approvals/locks**
-- [x] HRM
+- [x] HRM (employees, departments, staff ID cards)
 - [x] Expenses
 - [x] Reports
 - [x] Notifications (bell dropdown & real-time alerts)

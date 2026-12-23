@@ -85,6 +85,7 @@ const PAGE_TREE: Record<string, ModuleDef> = {
             { key: 'students.import', label: 'Import Students', icon: 'bi-file-earmark-arrow-up', desc: 'Bulk import via Excel file' },
             { key: 'students.profile', label: 'Student Profile', icon: 'bi-person-badge', desc: 'View individual student profile page' },
             { key: 'students.edit', label: 'Edit Student', icon: 'bi-pencil-square', desc: 'Edit / update student information' },
+            { key: 'students.id-cards', label: 'School Cards', icon: 'bi-person-badge', desc: 'Design, layout and print student ID cards by class/section' },
         ],
     },
     academic: {
@@ -112,6 +113,7 @@ const PAGE_TREE: Record<string, ModuleDef> = {
         pages: [
             { key: 'hrm.departments', label: 'Departments', icon: 'bi-building-gear', desc: 'Manage departments' },
             { key: 'hrm.employees', label: 'Employees List', icon: 'bi-people', desc: 'Employee records and profiles' },
+            { key: 'hrm.id-cards', label: 'Staff Cards', icon: 'bi-person-badge', desc: 'Design, layout and print employee ID cards by designation' },
         ],
     },
     fees: {

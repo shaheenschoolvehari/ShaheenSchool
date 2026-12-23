@@ -9,6 +9,7 @@ const EXPECTED_TABLES = [
     { name: 'app_users', critical: true, desc: 'Login users' },
     { name: 'user_sessions', critical: true, desc: 'Active user login sessions & 24H persistence' },
     { name: 'school_settings', critical: true, desc: 'School name, logo, etc.' },
+    { name: 'id_card_settings', critical: false, desc: 'Student & employee ID card design/layout settings' },
     { name: 'system_settings', critical: true, desc: 'Backup & system config' },
     // Academic Structure
     { name: 'classes', critical: true, desc: 'Class list (KG, 1, 2...)' },
@@ -76,6 +77,7 @@ const CRITICAL_COLUMNS = {
     academic_terms: ['id', 'academic_year_id', 'has_summer_work', 'has_winter_work'],
     // HRM
     employees: ['employee_id', 'first_name', 'last_name', 'cnic', 'status', 'app_user_id'],
+    id_card_settings: ['card_type', 'design_key', 'valid_until', 'layout_json'],
     // Expenses
     expense_categories: ['category_id', 'category_name', 'is_active', 'updated_at'],
     expenses: ['expense_id', 'category_id', 'expense_title', 'amount', 'status', 'updated_at'],

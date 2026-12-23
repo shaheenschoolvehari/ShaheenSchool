@@ -652,6 +652,34 @@ async function runEssentialMigrations() {
             ON CONFLICT (role_id, module_name) DO NOTHING;
         `);
 
+        console.log("   → Checking ID card settings...");
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS id_card_settings (
+                card_type VARCHAR(20) PRIMARY KEY,
+                design_key VARCHAR(50) NOT NULL DEFAULT 'emerald',
+                valid_until DATE,
+                layout_json JSONB NOT NULL DEFAULT '{"showPhoto":true,"cardsPerRow":2,"nameSize":"regular"}'::jsonb,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            INSERT INTO id_card_settings (card_type, design_key)
+            VALUES ('student', 'emerald'), ('employee', 'executive')
+            ON CONFLICT (card_type) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT role_id, 'students.id-cards', bool_or(can_read), bool_or(can_write), bool_or(can_delete)
+            FROM role_permissions
+            WHERE module_name IN ('students.details', 'students')
+            GROUP BY role_id
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT role_id, 'hrm.id-cards', bool_or(can_read), bool_or(can_write), bool_or(can_delete)
+            FROM role_permissions
+            WHERE module_name IN ('hrm.employees', 'hrm')
+            GROUP BY role_id
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+        `);
+
         const { syncAllSequences } = require('./utils/sequenceSync');
         await syncAllSequences(client);
 

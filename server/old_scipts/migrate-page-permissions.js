@@ -28,6 +28,7 @@ const PAGE_TREE = {
         'students.import',
         'students.profile',
         'students.edit',
+        'students.id-cards',
     ],
     academic: [
         'academic.classes',
@@ -42,6 +43,7 @@ const PAGE_TREE = {
     hrm: [
         'hrm.departments',
         'hrm.employees',
+        'hrm.id-cards',
     ],
     fees: [
         'fees.heads',
