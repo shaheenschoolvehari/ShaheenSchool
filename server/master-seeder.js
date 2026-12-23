@@ -202,7 +202,8 @@ async function runMasterSeeder() {
             // Seed Core Role Permissions
             const ROLE_PERMS = {
                 'Administrator': [
-                    'dashboard', 'students', 'academic', 'hrm', '__exam__', 'expenses', 'fees', 'attendance', 'reports', 'settings',
+                    'dashboard', 'students', 'academic', 'hrm', '__exam__', 'expenses', 'fees', 'attendance', 'announcements', 'reports', 'settings',
+                    'announcements.list', 'announcements.create', 'announcements.manage',
                     'dash.admin_kpi', 'dash.admin_charts', 'dash.admin_recent',
                     'dash.teacher_kpi', 'dash.teacher_att', 'dash.teacher_classes',
                     'dash.acc_kpi', 'dash.acc_charts',
@@ -210,7 +211,8 @@ async function runMasterSeeder() {
                 ],
                 'Teacher': [
                     'dashboard', 'dash.teacher_kpi', 'dash.teacher_att', 'dash.teacher_classes',
-                    'attendance', '__exam__', 'academic', 'students'
+                    'attendance', '__exam__', 'academic', 'students',
+                    'announcements.list', 'announcements.create'
                 ],
                 'Accountant': [
                     'dashboard', 'dash.acc_kpi', 'dash.acc_charts',
@@ -1342,6 +1344,65 @@ async function runMasterSeeder() {
             `);
 
             console.log("   ✅ Notifications Table & Indexes created successfully.");
+
+            await pool.query(`
+                CREATE TABLE IF NOT EXISTS announcements (
+                    announcement_id SERIAL PRIMARY KEY,
+                    title VARCHAR(255) NOT NULL,
+                    body TEXT NOT NULL,
+                    priority VARCHAR(20) NOT NULL DEFAULT 'normal',
+                    category VARCHAR(50) NOT NULL DEFAULT 'general',
+                    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+                    show_as_popup BOOLEAN NOT NULL DEFAULT TRUE,
+                    show_as_notification BOOLEAN NOT NULL DEFAULT TRUE,
+                    allow_dismiss BOOLEAN NOT NULL DEFAULT TRUE,
+                    is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+                    starts_at TIMESTAMP,
+                    ends_at TIMESTAMP,
+                    scheduled_at TIMESTAMP,
+                    published_at TIMESTAMP,
+                    cancelled_at TIMESTAMP,
+                    created_by INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+                    created_by_role VARCHAR(80),
+                    updated_by INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TABLE IF NOT EXISTS announcement_targets (
+                    target_id SERIAL PRIMARY KEY,
+                    announcement_id INTEGER NOT NULL REFERENCES announcements(announcement_id) ON DELETE CASCADE,
+                    target_type VARCHAR(30) NOT NULL,
+                    role_id INTEGER REFERENCES app_roles(id) ON DELETE CASCADE,
+                    department_id INTEGER REFERENCES departments(department_id) ON DELETE CASCADE,
+                    class_id INTEGER REFERENCES classes(class_id) ON DELETE CASCADE,
+                    section_id INTEGER REFERENCES sections(section_id) ON DELETE CASCADE,
+                    student_id INTEGER REFERENCES students(student_id) ON DELETE CASCADE,
+                    user_id INTEGER REFERENCES app_users(id) ON DELETE CASCADE,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TABLE IF NOT EXISTS announcement_reads (
+                    id SERIAL PRIMARY KEY,
+                    announcement_id INTEGER NOT NULL REFERENCES announcements(announcement_id) ON DELETE CASCADE,
+                    user_id INTEGER NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+                    popup_dismissed BOOLEAN NOT NULL DEFAULT FALSE,
+                    popup_dismissed_at TIMESTAMP,
+                    acknowledged BOOLEAN NOT NULL DEFAULT FALSE,
+                    acknowledged_at TIMESTAMP,
+                    first_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE (announcement_id, user_id)
+                );
+                CREATE TABLE IF NOT EXISTS announcement_deliveries (
+                    id SERIAL PRIMARY KEY,
+                    announcement_id INTEGER NOT NULL REFERENCES announcements(announcement_id) ON DELETE CASCADE,
+                    user_id INTEGER REFERENCES app_users(id) ON DELETE CASCADE,
+                    student_id INTEGER REFERENCES students(student_id) ON DELETE CASCADE,
+                    family_id VARCHAR(50),
+                    notification_id INTEGER REFERENCES notifications(id) ON DELETE SET NULL,
+                    delivered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                ALTER TABLE notifications ADD COLUMN IF NOT EXISTS announcement_id INTEGER REFERENCES announcements(announcement_id) ON DELETE SET NULL;
+            `);
+            console.log("   ✅ Announcements tables created successfully.");
 
             // Synchronize all primary key sequences
             const { syncAllSequences } = require('./utils/sequenceSync');

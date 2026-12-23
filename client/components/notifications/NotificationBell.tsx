@@ -192,6 +192,8 @@ export function NotificationBell({ role = 'all', familyId = '', userId = '', stu
                 return { icon: 'bi-journal-check', bg: '#f0fdf4', color: '#14b8a6' };
             case 'staff_attendance':
                 return { icon: 'bi-person-badge-fill', bg: '#fdf2f8', color: '#ec4899' };
+            case 'announcement':
+                return { icon: 'bi-megaphone-fill', bg: '#e0f2fe', color: '#0284c7' };
             default:
                 return { icon: 'bi-bell-fill', bg: '#fff7ed', color: '#f97316' };
         }

@@ -551,6 +551,105 @@ async function runEssentialMigrations() {
             }
         }
 
+        // 14. Announcements module
+        console.log("   → Checking announcements tables...");
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS announcements (
+                announcement_id SERIAL PRIMARY KEY,
+                title VARCHAR(255) NOT NULL,
+                body TEXT NOT NULL,
+                priority VARCHAR(20) NOT NULL DEFAULT 'normal',
+                category VARCHAR(50) NOT NULL DEFAULT 'general',
+                status VARCHAR(20) NOT NULL DEFAULT 'draft',
+                show_as_popup BOOLEAN NOT NULL DEFAULT TRUE,
+                show_as_notification BOOLEAN NOT NULL DEFAULT TRUE,
+                allow_dismiss BOOLEAN NOT NULL DEFAULT TRUE,
+                is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+                starts_at TIMESTAMP,
+                ends_at TIMESTAMP,
+                scheduled_at TIMESTAMP,
+                published_at TIMESTAMP,
+                cancelled_at TIMESTAMP,
+                created_by INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+                created_by_role VARCHAR(80),
+                updated_by INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_announcements_status ON announcements(status);
+            CREATE INDEX IF NOT EXISTS idx_announcements_schedule ON announcements(status, scheduled_at);
+            CREATE INDEX IF NOT EXISTS idx_announcements_window ON announcements(starts_at, ends_at);
+            CREATE INDEX IF NOT EXISTS idx_announcements_creator ON announcements(created_by);
+            CREATE INDEX IF NOT EXISTS idx_announcements_priority ON announcements(priority);
+
+            CREATE TABLE IF NOT EXISTS announcement_targets (
+                target_id SERIAL PRIMARY KEY,
+                announcement_id INTEGER NOT NULL REFERENCES announcements(announcement_id) ON DELETE CASCADE,
+                target_type VARCHAR(30) NOT NULL,
+                role_id INTEGER REFERENCES app_roles(id) ON DELETE CASCADE,
+                department_id INTEGER REFERENCES departments(department_id) ON DELETE CASCADE,
+                class_id INTEGER REFERENCES classes(class_id) ON DELETE CASCADE,
+                section_id INTEGER REFERENCES sections(section_id) ON DELETE CASCADE,
+                student_id INTEGER REFERENCES students(student_id) ON DELETE CASCADE,
+                user_id INTEGER REFERENCES app_users(id) ON DELETE CASCADE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_ann_targets_ann ON announcement_targets(announcement_id);
+            CREATE INDEX IF NOT EXISTS idx_ann_targets_type ON announcement_targets(target_type);
+            CREATE INDEX IF NOT EXISTS idx_ann_targets_class ON announcement_targets(class_id, section_id);
+            CREATE INDEX IF NOT EXISTS idx_ann_targets_role ON announcement_targets(role_id);
+            CREATE INDEX IF NOT EXISTS idx_ann_targets_dept ON announcement_targets(department_id);
+
+            CREATE TABLE IF NOT EXISTS announcement_reads (
+                id SERIAL PRIMARY KEY,
+                announcement_id INTEGER NOT NULL REFERENCES announcements(announcement_id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+                popup_dismissed BOOLEAN NOT NULL DEFAULT FALSE,
+                popup_dismissed_at TIMESTAMP,
+                acknowledged BOOLEAN NOT NULL DEFAULT FALSE,
+                acknowledged_at TIMESTAMP,
+                first_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (announcement_id, user_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_ann_reads_user ON announcement_reads(user_id, popup_dismissed);
+
+            CREATE TABLE IF NOT EXISTS announcement_deliveries (
+                id SERIAL PRIMARY KEY,
+                announcement_id INTEGER NOT NULL REFERENCES announcements(announcement_id) ON DELETE CASCADE,
+                user_id INTEGER REFERENCES app_users(id) ON DELETE CASCADE,
+                student_id INTEGER REFERENCES students(student_id) ON DELETE CASCADE,
+                family_id VARCHAR(50),
+                notification_id INTEGER REFERENCES notifications(id) ON DELETE SET NULL,
+                delivered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_ann_deliv_ann ON announcement_deliveries(announcement_id);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_ann_deliv_user
+                ON announcement_deliveries (announcement_id, user_id) WHERE user_id IS NOT NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_ann_deliv_student
+                ON announcement_deliveries (announcement_id, student_id) WHERE student_id IS NOT NULL AND user_id IS NULL;
+
+            ALTER TABLE notifications ADD COLUMN IF NOT EXISTS announcement_id INTEGER REFERENCES announcements(announcement_id) ON DELETE SET NULL;
+            CREATE INDEX IF NOT EXISTS idx_notifications_announcement ON notifications(announcement_id);
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT id, 'announcements.list', TRUE, TRUE, TRUE
+            FROM app_roles
+            WHERE role_level >= 50 OR LOWER(role_name) LIKE '%admin%' OR LOWER(role_name) LIKE '%principal%' OR LOWER(role_name) LIKE '%teacher%' OR LOWER(role_name) LIKE '%coordinator%'
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT id, 'announcements.create', TRUE, TRUE, FALSE
+            FROM app_roles
+            WHERE role_level >= 50 OR LOWER(role_name) LIKE '%admin%' OR LOWER(role_name) LIKE '%principal%' OR LOWER(role_name) LIKE '%teacher%' OR LOWER(role_name) LIKE '%coordinator%'
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT id, 'announcements.manage', TRUE, TRUE, TRUE
+            FROM app_roles
+            WHERE role_level >= 90 OR LOWER(role_name) LIKE '%admin%' OR LOWER(role_name) LIKE '%principal%'
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+        `);
+
         const { syncAllSequences } = require('./utils/sequenceSync');
         await syncAllSequences(client);
 

@@ -55,6 +55,10 @@ const EXPECTED_TABLES = [
     { name: 'role_audit_log', critical: false, desc: 'Role & permission change audit logs' },
     // Notifications & Mobile Engine
     { name: 'notifications', critical: true, desc: 'Persistent multi-role & mobile notifications' },
+    { name: 'announcements', critical: true, desc: 'School announcements with scheduling & targeting' },
+    { name: 'announcement_targets', critical: true, desc: 'Announcement audience (roles, depts, classes, people)' },
+    { name: 'announcement_reads', critical: false, desc: 'Popup dismiss / seen tracking per user' },
+    { name: 'announcement_deliveries', critical: false, desc: 'Notification fan-out log for announcements' },
 ];
 
 // Critical columns to verify on key tables
@@ -88,7 +92,10 @@ const CRITICAL_COLUMNS = {
     test_marks: ['test_mark_id', 'test_id', 'student_id', 'obtained_marks', 'is_absent'],
     exam_sheet_approvals: ['id', 'sheet_type', 'class_id', 'section_id', 'status', 'submitted_by', 'approved_by', 'published_by', 'updated_at'],
     // Notifications
-    notifications: ['id', 'user_id', 'family_id', 'role', 'type', 'title', 'message', 'is_read'],
+    notifications: ['id', 'user_id', 'family_id', 'role', 'type', 'title', 'message', 'is_read', 'announcement_id'],
+    announcements: ['announcement_id', 'title', 'body', 'priority', 'status', 'starts_at', 'ends_at', 'scheduled_at', 'created_by'],
+    announcement_targets: ['target_id', 'announcement_id', 'target_type'],
+    announcement_reads: ['id', 'announcement_id', 'user_id', 'popup_dismissed'],
 };
 
 async function runFullCheck() {

@@ -349,6 +349,46 @@ Data consistency required in:
 
 ---
 
+## 18) Announcements Module Requirements
+
+System me ek enterprise-level Announcements module hona chahiye jahan:
+
+- har user apne role ke mutabiq announcement create kar sake
+- announcement selected audience ko **popup** aur **notification bell** dono par dikhe
+- date range (visible from / until) aur **scheduling** (abhi publish ya baad me auto-publish) available ho
+- specific persons ko bhi target kiya ja sake
+
+### 18.1 Create & Audience
+
+Admin / Principal:
+
+- entire school, all staff, all students
+- departments, roles
+- classes / sections
+- specific students or staff members
+
+Teacher:
+
+- sirf wohi classes aur sections dikhen jo unhe assign hain
+- unhi classes ke students ko specific person ke taur par select kar sake
+- school-wide / role / department targeting block ho
+
+### 18.2 Delivery
+
+- publish par matching recipients ko notification create ho
+- active window ke dauran popup overlay dikhe
+- user popup dismiss kar sake (Got it)
+- scheduled announcements scheduler se auto-publish hon
+- end date par announcement expire ho jaye
+
+### 18.3 Permissions
+
+- `announcements.list` — board / inbox
+- `announcements.create` — compose & send
+- `announcements.manage` — others ki announcements edit/delete (admin)
+
+---
+
 ## 19) Real-Time Notifications & Alerts Requirements
 
 System me ek automatic alert engine hona chahiye jahan:
@@ -433,6 +473,7 @@ System should be:
 - [x] Expenses
 - [x] Reports
 - [x] Notifications (bell dropdown & real-time alerts)
+- [x] Announcements (role-based targeting, scheduling, popups & notifications)
 - [x] Settings
 - [x] System operations/backups & **Master Seeder / Health Diagnostics**
 

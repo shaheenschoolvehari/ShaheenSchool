@@ -8,6 +8,7 @@ import 'react-toastify/dist/ReactToastify.css';
 import { useAuth } from '@/contexts/AuthContext';
 import { requestMobileNotificationPermissions, triggerNativeDeviceNotification, setupNativeNotificationActionListener } from '@/utils/nativeNotifications';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
+import { AnnouncementPopup } from '@/components/announcements/AnnouncementPopup';
 
 const API = process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.com";
 
@@ -190,6 +191,13 @@ const NAV_GROUPS: NavGroup[] = [
     ]
   },
   {
+    key: 'announcements', label: 'Announcements', icon: 'bi-megaphone-fill', href: '/announcements', permission: 'announcements',
+    subs: [
+      { label: 'Announcement Board', href: '/announcements' },
+      { label: 'Create Announcement', href: '/announcements/create' }
+    ]
+  },
+  {
     key: 'reports', label: 'Reports', icon: 'bi-bar-chart-fill', href: '/reports/monthly', permission: 'reports',
     subs: [{ label: 'Monthly Report', href: '/reports/monthly' }, { label: 'Student Report', href: '/reports/students' }, { label: 'Results Report', href: '/reports/results' }, { label: 'Expense Report', href: '/reports/expenses' }, { label: 'Family Fee Report', href: '/reports/family-fee' }, { label: 'Admission Report', href: '/reports/admission' }]
   },
@@ -234,6 +242,9 @@ const NAV_PERMISSION_MAP: Record<string, string> = {
   '/attendance/staff/history': 'attendance.staff.history',
   '/attendance/settings': 'attendance.settings',
   '/attendance/settings/students': 'attendance.settings',
+  '/announcements': 'announcements.list',
+  '/announcements/create': 'announcements.create',
+  '/announcements/edit': 'announcements.create',
   '/reports/monthly': 'reports.monthly',
   '/reports/students': 'reports.students',
   '/reports/results': 'reports.results',
@@ -281,6 +292,8 @@ const SUB_ICON_MAP: Record<string, string> = {
   '/attendance/staff': 'bi-person-badge-fill',
   '/attendance/staff/history': 'bi-calendar2-week-fill',
   '/attendance/settings/students': 'bi-sliders2',
+  '/announcements': 'bi-megaphone-fill',
+  '/announcements/create': 'bi-plus-circle-fill',
   '/reports/monthly': 'bi-calendar-month-fill',
   '/reports/students': 'bi-file-person-fill',
   '/reports/results': 'bi-trophy-fill',
@@ -303,6 +316,7 @@ const MODULE_ACCENT_MAP: Record<string, { bg: string; color: string }> = {
   expenses: { bg: 'rgba(220, 38, 38, 0.10)', color: '#dc2626' },
   fees: { bg: 'rgba(22, 163, 74, 0.11)', color: '#16a34a' },
   attendance: { bg: 'rgba(254, 127, 45, 0.13)', color: '#e86a17' },
+  announcements: { bg: 'rgba(2, 132, 199, 0.12)', color: '#0284c7' },
   reports: { bg: 'rgba(79, 70, 229, 0.11)', color: '#4f46e5' },
   settings: { bg: 'rgba(71, 85, 105, 0.11)', color: '#475569' },
 };
@@ -470,6 +484,7 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
       { href: '/attendance/staff', label: 'Staff Att.', icon: 'bi-person-badge-fill' },
       { href: '/students/details', label: 'Students', icon: 'bi-people-fill' },
       { href: '/examination/marks', label: 'Marks', icon: 'bi-pencil-square' },
+      { href: '/announcements', label: 'Announce', icon: 'bi-megaphone-fill' },
       { href: '/fees/generate', label: 'Vouchers', icon: 'bi-receipt-cutoff' },
       { href: '/reports/monthly', label: 'Reports', icon: 'bi-bar-chart-line-fill' },
       { href: '/expenses/list', label: 'Expenses', icon: 'bi-wallet2' },
@@ -971,6 +986,7 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
       {splashElement}
       <AuthRedirect />
       <GlobalNotificationRunner user={user} />
+      <AnnouncementPopup />
       <SidebarInner
         user={user}
         isLoggedIn={isLoggedIn}

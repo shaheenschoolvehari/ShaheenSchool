@@ -453,6 +453,24 @@ const initScheduler = async () => {
         activeTasks.push(urgentFeeTask);
         console.log('[Fee Reminder System] 10x Daily Urgent Fee Reminder schedule initialized.');
 
+        // 4. Announcements publisher / expiry (every minute)
+        const { publishDueAnnouncements, expireAnnouncements } = require('./utils/announcementsEngine');
+        const runAnnouncementJobs = async () => {
+            try {
+                const published = await publishDueAnnouncements();
+                const expired = await expireAnnouncements();
+                if (published || expired) {
+                    console.log(`[Announcements] Published ${published || 0}, expired ${expired || 0}`);
+                }
+            } catch (err) {
+                console.error('[Announcements] Scheduler error:', err.message);
+            }
+        };
+        await runAnnouncementJobs();
+        const announcementTask = cron.schedule('* * * * *', runAnnouncementJobs);
+        activeTasks.push(announcementTask);
+        console.log('[Announcements] Minute publisher/expiry schedule initialized.');
+
     } catch (err) {
         console.error('[Scheduler System] Error initializing schedulers:', err.message);
     }
