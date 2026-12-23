@@ -190,6 +190,15 @@ export default function AdmissionFeePage() {
     tuitionReceived: number = 0,
     prevDiscount: number = 0
   ) => {
+    const escStr = (text: unknown): string => {
+      return String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    };
+
     const total = parseFloat(ledger.total_amount as any) || 0;
     const prevPaidVal = parseFloat(prevPaid as any) || 0;
     const prevDiscVal = parseFloat(prevDiscount as any) || 0;
@@ -201,141 +210,347 @@ export default function AdmissionFeePage() {
 
     const admNetPayable = Math.max(0, total - prevPaidVal - totalDiscount);
     const balance = Math.max(0, admNetPayable - recVal);
-    const fmtR = (n: number) => `${Number(n || 0).toLocaleString("en-PK")}/-`;
-    const fmtD = (d: string | null) => {
+    const fmtMoney = (n: number) => `${Number(n || 0).toLocaleString("en-PK")}/-`;
+    const fmtD = (d: string | Date | null) => {
       if (!d) return "\u2014";
       try {
-        return new Date(d).toLocaleDateString("en-GB", {
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-        });
+        if (typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.trim())) {
+          const parts = d.trim().split("-");
+          return `${parts[2]}-${parts[1]}-${parts[0]}`;
+        }
+        const dt = new Date(d);
+        return (
+          ("0" + dt.getDate()).slice(-2) +
+          "-" +
+          ("0" + (dt.getMonth() + 1)).slice(-2) +
+          "-" +
+          dt.getFullYear()
+        );
       } catch {
-        return d;
+        return String(d);
       }
     };
-    const zeroPad = (n: number) => String(n).padStart(8, "0");
+    const zeroPad = (n: number) => String(n).padStart(5, "0");
 
-    const rows9 = [
-      {
-        first_name: ledger.first_name,
-        last_name: ledger.last_name,
-        father_name: ledger.father_name,
-        class_name: ledger.class_name || "",
-      },
-    ];
-    while (rows9.length < 9)
-      rows9.push({
-        first_name: "",
-        last_name: "",
-        father_name: "",
-        class_name: "",
-      });
+    const stuName = `${ledger.first_name || ""} ${ledger.last_name || ""}`.trim() || "—";
+    const studentBody = `<tr>
+      <td>${escStr(stuName)}</td>
+      <td>${escStr((ledger.father_name || "").trim())}</td>
+      <td>${escStr((ledger.class_name || "").trim())}</td>
+    </tr>`;
 
-    let feeBody = `<tr><td>Admission Fee</td><td>${fmtR(total)}</td></tr>`;
-    if (prevPaidVal > 0)
-      feeBody += `<tr><td>Previous Payment (Credit)</td><td>\u2212 ${fmtR(prevPaidVal)}</td></tr>`;
-    if (totalDiscount > 0)
-      feeBody += `<tr><td>Discount</td><td>\u2212 ${fmtR(totalDiscount)}</td></tr>`;
+    let srNo = 0;
+    let feeRows = "";
 
+    srNo++;
+    feeRows += `<tr>
+      <td>${srNo}</td>
+      <td>Admission Fee</td>
+      <td>${fmtMoney(total)}</td>
+    </tr>`;
+
+    if (prevPaidVal > 0) {
+      srNo++;
+      feeRows += `<tr>
+        <td>${srNo}</td>
+        <td>Previous Payment (Credit)</td>
+        <td>- ${fmtMoney(prevPaidVal)}</td>
+      </tr>`;
+    }
+    if (totalDiscount > 0) {
+      srNo++;
+      feeRows += `<tr>
+        <td>${srNo}</td>
+        <td>Discount</td>
+        <td>- ${fmtMoney(totalDiscount)}</td>
+      </tr>`;
+    }
     if (tAmt > 0) {
-      feeBody += `<tr><td>Current Month Tuition Fee</td><td>${fmtR(tAmt)}</td></tr>`;
+      srNo++;
+      feeRows += `<tr>
+        <td>${srNo}</td>
+        <td>Current Month Tuition Fee</td>
+        <td>${fmtMoney(tAmt)}</td>
+      </tr>`;
     }
 
     const netTotalPayable = admNetPayable + (tAmt > 0 ? tAmt : 0);
     const netReceivingAmt = recVal + (tAmt > 0 ? tRec : 0);
     const netBalance = balance + (tAmt > 0 ? Math.max(0, tAmt - tRec) : 0);
 
-    feeBody += `<tr><td><strong>Total Payable Amount</strong></td><td><strong>${fmtR(netTotalPayable)}</strong></td></tr>`;
-    feeBody += `<tr class="thick"><td><strong>Receiving Amount</strong></td><td><strong>${fmtR(netReceivingAmt)}</strong></td></tr>`;
-    feeBody += `<tr class="thick"><td><strong>Balance Amount</strong></td><td><strong>${fmtR(netBalance)}</strong></td></tr>`;
+    srNo++;
+    feeRows += `<tr class="subtotal-row">
+      <td>${srNo}</td>
+      <td>Total Payable</td>
+      <td>${fmtMoney(netTotalPayable)}</td>
+    </tr>`;
 
-    const studentBody = rows9
-      .map(
-        (m) =>
-          `<tr><td>${m.first_name || ""} ${m.last_name || ""}</td><td>${m.father_name || ""}</td><td>${m.class_name || ""}</td></tr>`,
-      )
-      .join("");
+    feeRows += `<tr class="divider-row">
+      <td colspan="2">Receiving Amount</td>
+      <td>${fmtMoney(netReceivingAmt)}</td>
+    </tr>`;
 
-    const phones = [
-      school.phone_number,
-      school.school_phone2,
-      school.school_phone3,
-    ]
-      .filter(Boolean)
-      .join(" ; ");
-    const logoHtml = school.school_logo_url
-      ? `<img src="${school.school_logo_url}" alt="School Logo" onerror="this.style.display='none'" style="width:16mm;height:16mm;object-fit:contain;display:block;margin:0 auto 1mm auto;flex-shrink:0;" />`
-      : `<div style="width:16mm;height:16mm;background-color:transparent;margin:0 auto 1mm auto;flex-shrink:0;"></div>`;
+    feeRows += `<tr class="bold-row">
+      <td colspan="2">Remaining Balance</td>
+      <td>${fmtMoney(netBalance)}</td>
+    </tr>`;
+
+    const phoneParts: string[] = [];
+    if (school.phone_number) {
+      phoneParts.push(...school.phone_number.split(/[\/,;]+/).map(p => p.trim()).filter(Boolean));
+    }
+    if (school.school_phone2) {
+      phoneParts.push(...school.school_phone2.split(/[\/,;]+/).map(p => p.trim()).filter(Boolean));
+    }
+    if (school.school_phone3) {
+      phoneParts.push(...school.school_phone3.split(/[\/,;]+/).map(p => p.trim()).filter(Boolean));
+    }
+    const phones = phoneParts.length > 0
+      ? phoneParts.join(" ; ")
+      : "0300-7730141 ; 0308-7696430 ; 067-3366383";
+
+    const logoUrl = school.school_logo_url || "";
+    const rawSchoolName = (school.school_name || "Shaheen English Model School\nVehari").trim();
+    let schoolNameFormatted = escStr(rawSchoolName);
+    if (schoolNameFormatted.includes("\n")) {
+      schoolNameFormatted = schoolNameFormatted.split("\n").join("<br>");
+    } else if (/Vehari$/i.test(schoolNameFormatted)) {
+      schoolNameFormatted = schoolNameFormatted.replace(/\s+(Vehari)$/i, "<br>$1");
+    }
+    const schoolAddress = school.school_address || "83/M Madina Colony Vehari";
+
+    const logoImgHtml = logoUrl
+      ? `<img src="${escStr(logoUrl)}" alt="Logo" style="width:16mm;height:16mm;max-width:100%;max-height:100%;object-fit:contain;display:block;" />`
+      : "";
 
     const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <title>Admission Fee Receipt</title>
-  <style>
-    @page { margin: 0; }
-    html, body { margin: 0; padding: 0; width: 72mm; box-sizing: border-box; font-family: Arial, sans-serif; color: #000; }
-    .voucher { width: 100%; padding: 3mm; display: flex; flex-direction: column; box-sizing: border-box; }
-    .header { display: flex; flex-direction: column; align-items: center; justify-content: center; margin-bottom: 2mm; }
-    .school-name { font-size: 12pt; font-weight: bold; line-height: 1.2; text-transform: uppercase; text-align: center; margin-top: 1mm; }
-    .address-block { text-align: center; font-size: 8.5pt; margin-bottom: 1mm; line-height: 1.3; }
-    .address-block p { margin: 0; }
-    hr { border: 0; border-top: 1px dashed #000; margin: 1.5mm 0; }
-    .voucher-title { text-align: center; font-size: 11pt; font-weight: bold; text-transform: uppercase; margin: 1mm 0; }
-    .info { font-size: 8.5pt; margin-bottom: 2mm; line-height: 1.4; }
-    .info-row { display: flex; justify-content: space-between; margin-bottom: 0.5mm; }
-    .info-row2 { margin-bottom: 0.5mm; }
-    .section-label { font-size: 10pt; font-weight: bold; margin-bottom: 0; margin-top: 3mm; text-align: center; border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; padding: 1mm 0; }
-    table { width: 100%; border-collapse: collapse; font-size: 8.5pt; margin-bottom: 3mm; table-layout: fixed; word-wrap: break-word; }
-    th, td { padding: 1.5mm 0.5mm; text-align: center; }
-    th { border-bottom: 1.5px solid #000; font-weight: bold; }
-    td { border-bottom: 1px dotted #ccc; }
-    .details tbody td:nth-child(1) { text-align: left; }
-    .details tbody td:nth-child(2) { text-align: right; }
-    tr.thick td { border-top: 1.5px dashed #000; border-bottom: none; font-weight: bold; padding-top: 1.5mm; }
-    .students th:nth-child(1), .students td:nth-child(1) { text-align: left; }
-    .students th:nth-child(2), .students td:nth-child(2) { text-align: left; }
-    .students th:nth-child(3), .students td:nth-child(3) { text-align: right; }
-    .spacer { flex-grow: 1; }
-    .thank-you { text-align: center; font-size: 10pt; font-weight: bold; margin-top: 3mm; margin-bottom: 2mm; }
-    .print-btn { display: block; width: 100%; margin-top: 4mm; padding: 2mm; font-size: 10pt; font-weight: bold; background: #007bff; color: #fff; border: none; border-radius: 2mm; cursor: pointer; }
-    @media print { .print-btn { display: none; } }
-  </style>
+<meta charset="UTF-8">
+<title>Admission Fee Receipt</title>
+<style>
+  @page { size: 80mm auto; margin: 0; }
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  html {
+    margin: 0;
+    padding: 0;
+    width: 80mm;
+    max-width: 80mm;
+    background: #fff;
+  }
+  body {
+    margin: 0 auto;
+    padding: 1.5mm 5.5mm;
+    width: 80mm;
+    max-width: 80mm;
+    font-family: Arial, Helvetica, sans-serif;
+    font-weight: 400;
+    color: #000;
+    background: #fff;
+    text-rendering: geometricPrecision;
+  }
+  .voucher {
+    width: 100%;
+    padding: 1.5px;
+    box-sizing: border-box;
+    border: 2px solid #000;
+    border-radius: 3.5mm;
+    background: #fff;
+  }
+  .voucher-inner {
+    width: 100%;
+    padding: 2.4mm 1.8mm;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    border: 1.2px solid #000;
+    border-radius: 2.8mm;
+    background: #fff;
+  }
+
+  .header { display: flex; align-items: center; gap: 2.2mm; margin-bottom: 2mm; }
+  .logo-box { width: 16mm; height: 16mm; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+  .logo-box.empty { border: 1.4px solid #000; border-radius: 2mm; }
+  .school-name { font-size: 10.5pt; font-weight: 700; line-height: 1.22; text-transform: uppercase; color: #000; }
+
+  .address-block { text-align: center; font-size: 8pt; font-weight: 400; margin-bottom: 1.2mm; line-height: 1.32; color: #000; }
+  .address-block p { margin: 0; }
+  hr { border: 0; border-top: 1.5px dashed #000; margin: 1.5mm 0; }
+  .voucher-title { text-align: center; font-size: 10.5pt; font-weight: 700; text-transform: uppercase; margin: 1mm 0; letter-spacing: 0.4px; color: #000; }
+
+  .info { font-size: 8pt; font-weight: 400; margin-bottom: 2mm; line-height: 1.45; color: #000; }
+  .info-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1mm; white-space: nowrap; font-size: 6.8pt; margin-bottom: 0.6mm; width: 100%; }
+  .info-row .voucher-no { flex-shrink: 0; white-space: nowrap; }
+  .info-row .admission-no { flex-shrink: 0; white-space: nowrap; text-align: right; padding-right: 0.5mm; }
+  .info-row2 { margin-bottom: 0.6mm; }
+  .info strong { font-weight: 700; }
+
+  .section-label { font-size: 9pt; font-weight: 700; margin: 2.8mm 0 1mm; color: #000; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 8pt; font-weight: 400; margin-bottom: 2.8mm; table-layout: fixed; word-wrap: break-word; color: #000; }
+  th, td { border: 1.3px solid #000; padding: 1.2mm 0.9mm; text-align: center; color: #000; }
+  th { font-weight: 700; }
+
+  .students th:nth-child(1), .students td:nth-child(1) { text-align: left; }
+  .students th:nth-child(2), .students td:nth-child(2) { text-align: left; }
+
+  .details th:nth-child(1), .details td:nth-child(1) { width: 12%; }
+  .details th:nth-child(2), .details td:nth-child(2) { text-align: left; }
+  .details th:nth-child(3), .details td:nth-child(3) { text-align: right; }
+  .details tr.subtotal-row td { font-weight: 700; }
+  .details tr.divider-row td { font-weight: 700; border-top: 2px solid #000; }
+  .details tr.bold-row td { font-weight: 700; }
+  .details tr.divider-row td:first-child,
+  .details tr.bold-row td:first-child { text-align: left; }
+
+  .thank-you { text-align: center; font-size: 9.5pt; font-weight: 700; margin-top: 2.8mm; margin-bottom: 2mm; color: #000; }
+  .spacer { flex-grow: 1; }
+
+  .dev-branding {
+    margin-top: 2.2mm;
+    padding-top: 1.8mm;
+    border-top: 1.2px dashed #000;
+    text-align: center;
+    font-size: 5.8pt;
+    font-weight: 400;
+    line-height: 1.38;
+    letter-spacing: 0;
+    color: #000;
+  }
+  .dev-branding .dev-title {
+    margin: 0 0 0.6mm 0;
+    font-weight: 400;
+  }
+  .dev-branding .dev-title strong {
+    font-weight: 700;
+    letter-spacing: 0.1px;
+  }
+  .dev-branding .dev-website {
+    margin: 0 0 0.4mm 0;
+    font-size: 7pt;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  .dev-branding .dev-contact {
+    margin: 0;
+    font-size: 7.8pt;
+    font-weight: 700;
+    letter-spacing: 0;
+  }
+
+  .no-print { margin-top: 4mm; text-align: center; padding-bottom: 6mm; }
+  .print-btn {
+    display: inline-block;
+    padding: 7px 18px;
+    font-size: 9pt;
+    font-weight: bold;
+    font-family: Arial, sans-serif;
+    background: #000;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .print-btn:hover { background: #333; }
+
+  @media print {
+    @page { size: 80mm auto; margin: 0; }
+    html {
+      width: 80mm !important;
+      max-width: 80mm !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      background: #fff !important;
+    }
+    body {
+      width: 80mm !important;
+      max-width: 80mm !important;
+      margin: 0 !important;
+      padding: 1.5mm 5.5mm !important;
+      background: #fff !important;
+      color: #000 !important;
+      text-rendering: geometricPrecision !important;
+    }
+    .no-print { display: none !important; }
+  }
+</style>
 </head>
 <body>
   <div class="voucher">
-    <div class="header">${logoHtml}<div class="school-name">${school.school_name || "SCHOOL NAME"}</div></div>
-    <div class="address-block"><p>${school.school_address || ""}</p><p>${phones}</p></div>
-    <hr><div class="voucher-title">Admission Fee Receipt</div><hr>
-    <div class="info">
-      <div class="info-row">
-        <div>Voucher No: <strong><u>${paymentId ? zeroPad(paymentId) : zeroPad(ledger.ledger_id)}</u></strong></div>
-        <div>Admission No: <strong><u>${ledger.admission_no || "\u2014"}</u></strong></div>
+    <div class="voucher-inner">
+      <div class="header">
+        <div class="logo-box${logoUrl ? "" : " empty"}">
+          ${logoImgHtml}
+        </div>
+        <div class="school-name">${schoolNameFormatted}</div>
       </div>
-      <div class="info-row2">Fee Submission Date: <strong><u>${fmtD(submissionDate)}</u></strong></div>
+      <div class="address-block">
+        <p>${escStr(schoolAddress)}</p>
+        <p>${escStr(phones)}</p>
+      </div>
+      <hr><div class="voucher-title">Admission Fee Receipt</div><hr>
+      <div class="info">
+        <div class="info-row">
+          <div class="voucher-no">Voucher No: <strong><u>${zeroPad(paymentId || ledger.ledger_id)}</u></strong></div>
+          <div class="admission-no">Admission No: <strong><u>${escStr(ledger.admission_no || "\u2014")}</u></strong></div>
+        </div>
+        <div class="info-row2">Fee Submission Date: <strong><u>${fmtD(submissionDate)}</u></strong></div>
+      </div>
+
+      <div class="section-label">Students Details</div>
+      <table class="students">
+        <thead><tr><th>Student Name</th><th>Father Name</th><th>Class</th></tr></thead>
+        <tbody>${studentBody}</tbody>
+      </table>
+
+      <div class="section-label">Fee Details</div>
+      <table class="details">
+        <thead><tr><th>Sr.#</th><th>Fee Description</th><th>Amount</th></tr></thead>
+        <tbody>${feeRows}</tbody>
+      </table>
+
+      <div class="thank-you">Thank You</div>
+      <div class="spacer"></div>
+
+      <div class="dev-branding">
+        <p class="dev-title">Software Designed &amp; Developed by <strong>FALCON SWIFT PVT. LTD.</strong></p>
+        <p class="dev-website">Website: www.falconswift.online</p>
+        <p class="dev-contact">Contact: 03208624173, 03263392082</p>
+      </div>
     </div>
-    <div class="section-label">Students Details</div>
-    <table class="students"><thead><tr><th>Student Name</th><th>Father Name</th><th>Class</th></tr></thead><tbody>${studentBody}</tbody></table>
-    <div class="section-label">Fee Details</div>
-    <table class="details"><thead><tr><th>Fee Description</th><th>Amount</th></tr></thead><tbody>${feeBody}</tbody></table>
-    <div class="thank-you">Thank You</div>
-    <div class="spacer"></div>
   </div>
-  <button class="print-btn" onclick="window.print()">&#128438; Print Receipt</button>
+
+  <div class="no-print">
+    <button class="print-btn" onclick="window.print()">&#128424; Print Receipt</button>
+  </div>
+
+  <script>
+    window.onload = function() {
+      var img = document.querySelector('.logo-box img');
+      if (img && !img.complete) {
+        img.onload = function() { window.print(); };
+        img.onerror = function() { window.print(); };
+      } else {
+        setTimeout(function() { window.print(); }, 120);
+      }
+    };
+  </script>
 </body>
 </html>`;
 
     const w = window.open(
       "",
       "_blank",
-      "width=420,height=680,toolbar=0,menubar=0,scrollbars=1",
+      "width=440,height=720,toolbar=0,menubar=0,scrollbars=1",
     );
     if (w) {
       w.document.write(html);
       w.document.close();
       w.focus();
-      setTimeout(() => w.print(), 250);
     }
   };
 
