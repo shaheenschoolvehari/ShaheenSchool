@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { showToast } from '@/utils/toastHelper';
+import { getAnnouncementType, htmlToPlain } from '@/components/announcements/announcementMeta';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'https://shaheenschool.onrender.com';
 
@@ -276,6 +277,7 @@ function AnnouncementsBoard() {
                                         </td>
                                     </tr>
                                 ) : shown.map((row) => {
+                                    const typeMeta = getAnnouncementType(row.category);
                                     const pri = PRIORITY_STYLE[row.priority] || PRIORITY_STYLE.normal;
                                     return (
                                         <tr key={row.announcement_id} className={String(row.announcement_id) === String(highlightId) ? 'table-success' : ''}>
@@ -285,12 +287,14 @@ function AnnouncementsBoard() {
                                                     {row.title}
                                                 </div>
                                                 <div className="d-flex flex-wrap gap-1 mt-1">
+                                                    <span className="badge rounded-pill" style={{ background: typeMeta.bg, color: typeMeta.color }}>
+                                                        <i className={`bi ${typeMeta.icon} me-1`} />{typeMeta.label}
+                                                    </span>
                                                     <span className="badge rounded-pill" style={{ background: pri.bg, color: pri.color }}>{row.priority}</span>
-                                                    <span className="badge bg-light text-secondary border text-capitalize">{row.category}</span>
                                                     {row.show_as_popup && <span className="badge bg-light text-dark border">Popup</span>}
                                                     {row.show_as_notification && <span className="badge bg-light text-dark border">Notification</span>}
                                                 </div>
-                                                <div className="small text-muted mt-1 text-truncate" style={{ maxWidth: 420 }}>{row.body}</div>
+                                                <div className="small text-muted mt-1 text-truncate" style={{ maxWidth: 420 }}>{htmlToPlain(row.body)}</div>
                                             </td>
                                             <td>
                                                 <div className="small">{row.audience_summary || '—'}</div>
@@ -339,13 +343,16 @@ function AnnouncementsBoard() {
                     <div className="ann-view-card" onClick={(e) => e.stopPropagation()}>
                         <div className="d-flex justify-content-between align-items-start mb-3">
                             <div>
-                                <div className="badge mb-2 text-capitalize" style={{ background: (PRIORITY_STYLE[viewing.priority] || PRIORITY_STYLE.normal).bg, color: (PRIORITY_STYLE[viewing.priority] || PRIORITY_STYLE.normal).color }}>{viewing.priority} · {viewing.category}</div>
+                                <div className="badge mb-2" style={{ background: getAnnouncementType(viewing.category).bg, color: getAnnouncementType(viewing.category).color }}>
+                                    <i className={`bi ${getAnnouncementType(viewing.category).icon} me-1`} />
+                                    {getAnnouncementType(viewing.category).label} · {viewing.priority}
+                                </div>
                                 <h4 className="fw-bold mb-1" style={{ color: 'var(--primary-dark)' }}>{viewing.title}</h4>
                                 <div className="small text-muted">{viewing.created_by_name} {viewing.audience_summary ? `· ${viewing.audience_summary}` : ''}</div>
                             </div>
                             <button className="btn btn-sm btn-light" onClick={() => setViewing(null)}><i className="bi bi-x-lg" /></button>
                         </div>
-                        <div style={{ whiteSpace: 'pre-wrap', color: '#334155', lineHeight: 1.6 }}>{viewing.body}</div>
+                        <div className="ann-html-body" dangerouslySetInnerHTML={{ __html: viewing.body || '' }} />
                     </div>
                     <style jsx>{`
                         .ann-view-overlay {

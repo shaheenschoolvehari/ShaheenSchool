@@ -632,15 +632,17 @@ async function runEssentialMigrations() {
             CREATE INDEX IF NOT EXISTS idx_notifications_announcement ON notifications(announcement_id);
 
             INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
-            SELECT id, 'announcements.list', TRUE, TRUE, TRUE
+            SELECT id, 'announcements.list', TRUE, TRUE, FALSE
             FROM app_roles
-            WHERE role_level >= 50 OR LOWER(role_name) LIKE '%admin%' OR LOWER(role_name) LIKE '%principal%' OR LOWER(role_name) LIKE '%teacher%' OR LOWER(role_name) LIKE '%coordinator%'
+            WHERE LOWER(COALESCE(dashboard_access, '')) <> 'student'
+              AND LOWER(role_name) NOT LIKE '%student%'
             ON CONFLICT (role_id, module_name) DO NOTHING;
 
             INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
             SELECT id, 'announcements.create', TRUE, TRUE, FALSE
             FROM app_roles
-            WHERE role_level >= 50 OR LOWER(role_name) LIKE '%admin%' OR LOWER(role_name) LIKE '%principal%' OR LOWER(role_name) LIKE '%teacher%' OR LOWER(role_name) LIKE '%coordinator%'
+            WHERE LOWER(COALESCE(dashboard_access, '')) <> 'student'
+              AND LOWER(role_name) NOT LIKE '%student%'
             ON CONFLICT (role_id, module_name) DO NOTHING;
 
             INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)

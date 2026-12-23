@@ -360,18 +360,17 @@ System me ek enterprise-level Announcements module hona chahiye jahan:
 
 ### 18.1 Create & Audience
 
-Admin / Principal:
+Students **create nahi** karte — unhe sirf popup + notification milti hai.
 
-- entire school, all staff, all students
-- departments, roles
-- classes / sections
-- specific students or staff members
+Baaki **har staff role** (Admin, Principal, Teacher, Accountant, Attendance Boy, Coordinator, custom roles) module **role permissions** se dekhega. Roles page par `announcements.list` / `announcements.create` / `announcements.manage` tick hoga.
 
-Teacher:
+Audience limits:
 
-- sirf wohi classes aur sections dikhen jo unhe assign hain
-- unhi classes ke students ko specific person ke taur par select kar sake
-- school-wide / role / department targeting block ho
+- **Admin / Principal / Manage permission:** entire school, all staff, all students, departments, roles, classes, specific people
+- **Teacher (assigned classes):** apni classes/sections aur unke students
+- **Other staff (Accountant, Attendance Boy, custom):** all staff, own department, specific people; classes tabhi agar assign hon
+
+Message editor Word-style rich text hoga: bold/italic/lists/colors/links, emojis, icons, aur type (General, Alert, Urgent, Emergency, Exam, Fee, etc.).
 
 ### 18.2 Delivery
 

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { getAnnouncementType } from '@/components/announcements/announcementMeta';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'https://shaheenschool.onrender.com';
 
@@ -75,7 +76,8 @@ export function AnnouncementPopup() {
 
   if (!current) return null;
 
-  const meta = PRIORITY_META[current.priority] || PRIORITY_META.normal;
+  const typeMeta = getAnnouncementType(current.category);
+  const meta = PRIORITY_META[current.priority] || { label: typeMeta.label, color: typeMeta.color, bg: typeMeta.bg, icon: typeMeta.icon };
   const remaining = queue.length;
 
   return (
@@ -83,9 +85,9 @@ export function AnnouncementPopup() {
       <div className="ann-popup-card">
         <div className="ann-popup-hero" style={{ borderTopColor: meta.color }}>
           <div className="ann-popup-hero-row">
-            <div className="ann-popup-badge" style={{ background: meta.bg, color: meta.color }}>
-              <i className={`bi ${meta.icon}`} />
-              {meta.label}
+            <div className="ann-popup-badge" style={{ background: typeMeta.bg, color: typeMeta.color }}>
+              <i className={`bi ${typeMeta.icon}`} />
+              {typeMeta.label}
             </div>
             {remaining > 1 && (
               <span className="ann-popup-count">{index + 1} of {remaining}</span>
@@ -96,11 +98,11 @@ export function AnnouncementPopup() {
           <div className="ann-popup-meta">
             {current.created_by_name && <span><i className="bi bi-person-fill" /> {current.created_by_name}</span>}
             {current.created_by_role_name && <span>{current.created_by_role_name}</span>}
-            {current.category && <span className="text-capitalize">{current.category}</span>}
+            <span>{typeMeta.label}{current.priority ? ` · ${current.priority}` : ''}</span>
           </div>
         </div>
         <div className="ann-popup-body">
-          <p>{current.body}</p>
+          <div className="ann-html-body" dangerouslySetInnerHTML={{ __html: current.body || '' }} />
           {(current.starts_at || current.ends_at) && (
             <div className="ann-popup-window">
               <i className="bi bi-calendar-range" />

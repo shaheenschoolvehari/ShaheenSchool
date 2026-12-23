@@ -12,10 +12,12 @@ const {
     previewAudience,
     publishAnnouncementRow,
     formatAudienceSummary,
+    stripHtml,
+    sanitizeAnnouncementHtml,
 } = require('../utils/announcementsEngine');
 
 const VALID_PRIORITIES = ['info', 'normal', 'important', 'urgent'];
-const VALID_CATEGORIES = ['general', 'academic', 'exam', 'event', 'holiday', 'fee', 'emergency', 'circular'];
+const VALID_CATEGORIES = ['general', 'notice', 'info', 'alert', 'urgent', 'emergency', 'reminder', 'academic', 'exam', 'event', 'holiday', 'fee', 'circular'];
 const VALID_PUBLISH_MODES = ['now', 'scheduled', 'draft'];
 
 function parseUserId(req) {
@@ -43,12 +45,13 @@ function canManageAll(ctx) {
 }
 
 function canWrite(ctx) {
-    return canManageAll(ctx) || ctx.roleLevel >= 50 || ctx.permissions.has('announcements.create') || ctx.permissions.has('announcements');
+    if (ctx.isStudent) return false;
+    return canManageAll(ctx) || ctx.permissions.has('announcements.create') || ctx.permissions.has('announcements');
 }
 
 function canReadModule(ctx) {
-    if (ctx.isStudent) return true; // inbox/popups only via dedicated endpoints
-    return canManageAll(ctx) || ctx.roleLevel >= 45 || ctx.permissions.has('announcements.list') || ctx.permissions.has('announcements') || ctx.permissions.has('announcements.create');
+    if (ctx.isStudent) return false;
+    return canManageAll(ctx) || ctx.permissions.has('announcements.list') || ctx.permissions.has('announcements') || ctx.permissions.has('announcements.create');
 }
 
 function parseDate(value) {
@@ -150,7 +153,9 @@ router.get('/audience-options', async (req, res) => {
                 : Promise.resolve({ rows: [] }),
             broad
                 ? pool.query(`SELECT department_id, department_name FROM departments ORDER BY department_name`)
-                : Promise.resolve({ rows: [] }),
+                : ctx.departmentId
+                    ? pool.query(`SELECT department_id, department_name FROM departments WHERE department_id = $1`, [ctx.departmentId])
+                    : Promise.resolve({ rows: [] }),
             broad
                 ? pool.query(
                     `SELECT c.class_id, c.class_name, sec.section_id, sec.section_name
@@ -178,9 +183,9 @@ router.get('/audience-options', async (req, res) => {
         res.json({
             scope: broad ? 'admin' : (ctx.assignedClasses.length ? 'teacher' : 'staff'),
             can_target_roles: broad,
-            can_target_departments: broad,
+            can_target_departments: broad || !!ctx.departmentId,
             can_target_all_school: broad,
-            can_target_all_staff: broad,
+            can_target_all_staff: !ctx.isStudent,
             can_target_all_students: broad,
             can_target_classes: broad || ctx.assignedClasses.length > 0,
             can_target_students: broad || ctx.assignedClasses.length > 0,
@@ -261,7 +266,7 @@ router.get('/people-search', async (req, res) => {
         }
 
         let staff = [];
-        if ((kind === 'all' || kind === 'staff') && broad) {
+        if ((kind === 'all' || kind === 'staff') && !ctx.isStudent) {
             const staffRes = await pool.query(
                 `SELECT u.id AS user_id, u.full_name, r.role_name, e.employee_id, d.department_name, e.designation
                  FROM app_users u
@@ -541,7 +546,8 @@ router.post('/', async (req, res) => {
         } = req.body;
 
         if (!title || !String(title).trim()) return res.status(400).json({ error: 'Title is required' });
-        if (!body || !String(body).trim()) return res.status(400).json({ error: 'Message is required' });
+        const safeBody = sanitizeAnnouncementHtml(body);
+        if (!stripHtml(safeBody)) return res.status(400).json({ error: 'Message is required' });
 
         const normalizedAudience = normalizeAudience(audience);
         if (!audienceHasTargets(normalizedAudience)) {
@@ -583,7 +589,7 @@ router.post('/', async (req, res) => {
              ) RETURNING *`,
             [
                 String(title).trim(),
-                String(body).trim(),
+                safeBody,
                 pri, cat, status,
                 !!show_as_popup, !!show_as_notification, allow_dismiss !== false, !!is_pinned,
                 startsAt, endsAt, mode === 'scheduled' ? scheduledAt : null,
@@ -675,7 +681,7 @@ router.put('/:id', async (req, res) => {
              RETURNING *`,
             [
                 title != null ? String(title).trim() : null,
-                body != null ? String(body).trim() : null,
+                body != null ? sanitizeAnnouncementHtml(body) : null,
                 VALID_PRIORITIES.includes(priority) ? priority : null,
                 VALID_CATEGORIES.includes(category) ? category : null,
                 status,

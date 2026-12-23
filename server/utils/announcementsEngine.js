@@ -217,13 +217,16 @@ function assertAudienceAllowed(ctx, audience) {
     if (isBroadcaster(ctx)) return { ok: true };
 
     const forbiddenPresets = audience.presets.filter((p) =>
-        ['all_school', 'all_staff', 'all_students'].includes(p)
+        ['all_school', 'all_students'].includes(p)
     );
     if (forbiddenPresets.length > 0) {
-        return { ok: false, error: 'You can only announce to your assigned classes, sections, or students.' };
+        return { ok: false, error: 'School-wide and all-students targeting is available to administrators only.' };
     }
-    if (audience.role_ids.length > 0 || audience.department_ids.length > 0) {
-        return { ok: false, error: 'Role and department targeting is available to administrators only.' };
+    if (audience.role_ids.length > 0) {
+        return { ok: false, error: 'Role targeting is available to administrators only.' };
+    }
+    if (audience.department_ids.some((id) => Number(id) !== Number(ctx.departmentId))) {
+        return { ok: false, error: 'You can only announce to your own department, or ask an admin for broader access.' };
     }
 
     const assignedKeys = new Set(
@@ -237,7 +240,7 @@ function assertAudienceAllowed(ctx, audience) {
     );
 
     if (ctx.assignedClasses.length === 0 && (audience.classes.length > 0 || audience.student_ids.length > 0)) {
-        return { ok: false, error: 'No classes are assigned to you. Contact an administrator.' };
+        return { ok: false, error: 'No classes are assigned to you. You can still send to staff, your department, or specific people.' };
     }
 
     for (const cls of audience.classes) {
@@ -502,8 +505,30 @@ async function previewAudience(clientOrPool, audience, ctx) {
     };
 }
 
+function stripHtml(text) {
+    return String(text || '')
+        .replace(/<style[\s\S]*?>[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/&amp;/gi, '&')
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
+        .replace(/&quot;/gi, '"')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function sanitizeAnnouncementHtml(html) {
+    return String(html || '')
+        .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+        .replace(/<style[\s\S]*?>[\s\S]*?<\/style>/gi, '')
+        .replace(/on\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+        .replace(/javascript:/gi, '');
+}
+
 function snippet(text, max = 180) {
-    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    const clean = stripHtml(text);
     if (clean.length <= max) return clean;
     return clean.slice(0, max - 1) + '…';
 }
@@ -662,4 +687,6 @@ module.exports = {
     publishDueAnnouncements,
     expireAnnouncements,
     formatAudienceSummary,
+    stripHtml,
+    sanitizeAnnouncementHtml,
 };

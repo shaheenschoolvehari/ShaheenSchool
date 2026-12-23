@@ -1744,3 +1744,17 @@ html, body { overflow-x: hidden; }
   }
 }
 
+.ann-html-body {
+  color: #334155;
+  font-size: 14.5px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+.ann-html-body p { margin: 0 0 0.55rem; }
+.ann-html-body p:last-child { margin-bottom: 0; }
+.ann-html-body ul,
+.ann-html-body ol { padding-left: 1.35rem; margin: 0.4rem 0; }
+.ann-html-body a { color: var(--primary-teal); }
+.ann-html-body i.bi { margin: 0 2px; }
+.ann-html-body h3 { font-size: 1.1rem; font-weight: 800; color: var(--primary-dark); margin: 0.4rem 0; }
+

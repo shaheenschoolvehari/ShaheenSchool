@@ -216,7 +216,8 @@ async function runMasterSeeder() {
                 ],
                 'Accountant': [
                     'dashboard', 'dash.acc_kpi', 'dash.acc_charts',
-                    'fees', 'expenses', 'reports', 'students'
+                    'fees', 'expenses', 'reports', 'students',
+                    'announcements.list', 'announcements.create'
                 ],
                 'Student': [
                     'dashboard', 'dash.student_kpi', 'dash.student_att', 'dash.student_fees'
@@ -254,6 +255,8 @@ async function runMasterSeeder() {
                         { mod: 'dashboard', r: true, w: false, d: false },
                         { mod: 'attendance.students', r: true, w: true, d: false },
                         { mod: 'attendance.staff', r: true, w: true, d: false },
+                        { mod: 'announcements.list', r: true, w: true, d: false },
+                        { mod: 'announcements.create', r: true, w: true, d: false },
                     ];
                     for (const p of defaultAttPerms) {
                         await pool.query(`

@@ -258,6 +258,19 @@ export function AnnouncementForm({ initial }: { initial?: AnnouncementInitial })
   };
 
   const teacherLocked = options?.scope === 'teacher';
+  const staffScope = options?.scope === 'staff';
+
+  const pickType = (value: string) => {
+    setCategory(value);
+    const meta = ANNOUNCEMENT_TYPES.find((t) => t.value === value);
+    if (meta) setPriority(meta.priority);
+  };
+
+  const audienceHint = teacherLocked
+    ? 'You can send this to the classes and sections assigned to you, or to specific students in those classes.'
+    : staffScope
+      ? 'Send to all staff, your department, or specific people. Class targeting appears if classes are assigned to you.'
+      : 'Choose who should see this notice — roles, departments, classes, or specific people. Recipients get a popup and a notification.';
 
   return (
     <div className="container-fluid p-2 p-sm-3 p-md-4 animate__animated animate__fadeIn">
@@ -267,11 +280,7 @@ export function AnnouncementForm({ initial }: { initial?: AnnouncementInitial })
             <i className="bi bi-megaphone-fill me-2" style={{ color: 'var(--accent-orange)' }} />
             {isEdit ? 'Edit Announcement' : 'Create Announcement'}
           </h2>
-          <div className="text-muted small">
-            {teacherLocked
-              ? 'You can send this to the classes and sections assigned to you, or to specific students in those classes.'
-              : 'Choose who should see this notice — roles, departments, classes, or specific people. Recipients get a popup and a notification.'}
-          </div>
+          <div className="text-muted small">{audienceHint}</div>
         </div>
         <button className="btn btn-secondary-custom shadow-sm" onClick={() => router.push('/announcements')}>
           <i className="bi bi-arrow-left me-2" /> Back to Board
@@ -288,13 +297,33 @@ export function AnnouncementForm({ initial }: { initial?: AnnouncementInitial })
               <label className="form-label fw-bold small text-muted">Title <span className="text-danger">*</span></label>
               <input className="form-control" value={title} maxLength={255} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Parent-Teacher Meeting on Friday" />
             </div>
-            <div className="col-md-6">
-              <label className="form-label fw-bold small text-muted">Category</label>
-              <select className="form-select" value={category} onChange={(e) => setCategory(e.target.value)}>
-                {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-              </select>
+            <div className="col-12">
+              <label className="form-label fw-bold small text-muted">Announcement type</label>
+              <div className="d-flex flex-wrap gap-2">
+                {ANNOUNCEMENT_TYPES.map((t) => {
+                  const active = category === t.value;
+                  return (
+                    <button
+                      key={t.value}
+                      type="button"
+                      onClick={() => pickType(t.value)}
+                      className="btn btn-sm d-inline-flex align-items-center gap-1"
+                      style={{
+                        border: `1.5px solid ${t.color}`,
+                        background: active ? t.color : t.bg,
+                        color: active ? '#fff' : t.color,
+                        fontWeight: 700,
+                        borderRadius: 999,
+                        padding: '5px 12px',
+                      }}
+                    >
+                      <i className={`bi ${t.icon}`} /> {t.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="col-md-6">
+            <div className="col-12">
               <label className="form-label fw-bold small text-muted">Priority</label>
               <div className="d-flex flex-wrap gap-2">
                 {PRIORITIES.map((p) => (
@@ -319,7 +348,7 @@ export function AnnouncementForm({ initial }: { initial?: AnnouncementInitial })
             </div>
             <div className="col-12">
               <label className="form-label fw-bold small text-muted">Message <span className="text-danger">*</span></label>
-              <textarea className="form-control" rows={5} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write the announcement students or staff should read…" />
+              <RichTextEditor value={body} onChange={setBody} placeholder="Write the announcement — use bold, lists, colors, emojis and icons…" />
             </div>
           </div>
 
@@ -351,7 +380,7 @@ export function AnnouncementForm({ initial }: { initial?: AnnouncementInitial })
                 </div>
               )}
 
-              {teacherLocked && options.assigned_class_count === 0 && (
+              {teacherLocked && options.assigned_class_count === 0 && !options.can_target_all_staff && (
                 <div className="alert alert-warning">No classes or sections are assigned to you. Ask an administrator to assign your classes first.</div>
               )}
 
@@ -448,7 +477,7 @@ export function AnnouncementForm({ initial }: { initial?: AnnouncementInitial })
                     </div>
                     <input
                       className="form-control"
-                      placeholder={teacherLocked ? 'Search students in your classes…' : 'Search students or staff by name…'}
+                      placeholder={teacherLocked ? 'Search students in your classes…' : staffScope ? 'Search staff by name…' : 'Search students or staff by name…'}
                       value={peopleQ}
                       onChange={(e) => setPeopleQ(e.target.value)}
                     />
