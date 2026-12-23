@@ -419,7 +419,7 @@ export default function StudentDashboard({ user }: { user: any }) {
                         <button className="btn btn-outline-light rounded-circle shadow-sm" onClick={() => router.back()} style={{ width: 42, height: 42 }}>
                             <i className="bi bi-arrow-left fs-5"></i>
                         </button>
-                        <div className="d-flex align-items-center gap-2">
+                        <div className="d-none d-lg-flex align-items-center gap-2">
                             <NotificationBell familyId={student?.family_id} studentId={student?.student_id} role="student" />
                         </div>
                     </div>

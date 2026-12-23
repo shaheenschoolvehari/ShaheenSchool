@@ -814,9 +814,10 @@ html, body { overflow-x: hidden; }
 .dash-side-grid-right { grid-template-columns: 1fr 420px; }
 
 @media (max-width: 991px) {
-  /* Reduce DashShell padding slightly on tablets */
+  /* Reduce DashShell padding slightly on tablets & hide Quick Actions + Bell on mobile/tablet */
   .dash-hero  { padding: 18px 18px !important; }
   .dash-content { padding-left: 14px !important; padding-right: 14px !important; }
+  .dash-actions-wrapper { display: none !important; }
 }
 
 @media (max-width: 640px) {
@@ -824,35 +825,6 @@ html, body { overflow-x: hidden; }
     flex-direction: column !important;
     align-items: stretch !important;
     gap: 14px !important;
-  }
-  .dash-actions-wrapper {
-    width: 100% !important;
-    display: flex !important;
-    flex-direction: row !important;
-    align-items: center !important;
-    justify-content: space-between !important;
-    gap: 10px !important;
-  }
-  .dash-actions-wrapper .quick-actions-root {
-    flex: 1 !important;
-    width: auto !important;
-    min-width: 0 !important;
-  }
-  .dash-actions-wrapper .quick-actions-btn {
-    width: 100% !important;
-    justify-content: center !important;
-  }
-  .dash-actions-wrapper .notif-bell-root {
-    flex-shrink: 0 !important;
-    width: auto !important;
-  }
-  .dash-actions-wrapper .notif-bell-btn {
-    width: 44px !important;
-    height: 44px !important;
-    min-width: 44px !important;
-    flex-shrink: 0 !important;
-    border-radius: 14px !important;
-    padding: 0 !important;
   }
 }
 

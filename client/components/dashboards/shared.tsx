@@ -285,6 +285,12 @@ export function DashShell({
           transform: translateX(4px);
         }
 
+        @media (max-width: 991px) {
+          .dash-actions-wrapper {
+            display: none !important;
+          }
+        }
+
         @media (max-width: 640px) {
           .dash-hero {
             padding: 16px 14px !important;
@@ -292,33 +298,6 @@ export function DashShell({
           }
           .dash-hero-container {
             gap: 12px !important;
-          }
-          .dash-actions-wrapper {
-            width: 100% !important;
-            display: flex !important;
-            align-items: center !important;
-            justify-content: space-between !important;
-            gap: 10px !important;
-          }
-          .quick-actions-root {
-            flex: 1 !important;
-            min-width: 0 !important;
-          }
-          .quick-actions-btn {
-            width: 100% !important;
-            justify-content: center !important;
-            padding: 10px 14px !important;
-            border-radius: 15px !important;
-          }
-          .quick-actions-menu {
-            position: absolute !important;
-            top: calc(100% + 8px) !important;
-            left: 0 !important;
-            right: auto !important;
-            width: min(310px, calc(100vw - 28px)) !important;
-            max-width: calc(100vw - 28px) !important;
-            border-radius: 20px !important;
-            box-shadow: 0 16px 40px rgba(0,0,0,0.25) !important;
           }
           .dash-content {
             padding: 0 !important;
