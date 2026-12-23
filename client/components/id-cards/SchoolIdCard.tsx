@@ -1,6 +1,6 @@
 'use client';
 
-import { getDesign, resolveElements, resolveTheme, themeToCssVars } from './engine';
+import { applyDesignNative, getDesign, resolveElements, resolveTheme, themeToCssVars } from './engine';
 import { QrCode, scanUrl } from './QrCode';
 import {
     formatValidUntil,
@@ -16,23 +16,30 @@ function initials(name: string) {
     return name.split(' ').filter(Boolean).slice(0, 2).map(w => w[0]?.toUpperCase()).join('') || 'ID';
 }
 
-function Photo({
-    person, show,
-}: { person: IdCardPerson; show: boolean }) {
+function Photo({ person, show }: { person: IdCardPerson; show: boolean }) {
     if (!show) return null;
-    if (person.photoUrl) {
-        return <img src={person.photoUrl} alt="" className="idc-photo" />;
-    }
+    if (person.photoUrl) return <img src={person.photoUrl} alt="" className="idc-photo" />;
     return <div className="idc-photo-fallback">{initials(person.name)}</div>;
 }
 
+function QrBox({
+    kind, id, sizeMm, mode, pos,
+}: {
+    kind: IdCardKind;
+    id: string | number;
+    sizeMm: number;
+    mode: 'slot' | 'footer';
+    pos: 'br' | 'bl' | 'bc' | 'tr';
+}) {
+    return (
+        <div className={mode === 'footer' ? 'idc-qr-flow' : `idc-qr-slot idc-qr-${pos}`}>
+            <QrCode value={scanUrl(kind, id)} sizeMm={sizeMm} />
+        </div>
+    );
+}
+
 export function SchoolIdCard({
-    kind,
-    design,
-    person,
-    school,
-    validUntil,
-    layout,
+    kind, design, person, school, validUntil, layout, nativeSize = false,
 }: {
     kind: IdCardKind;
     design: IdCardDesignKey;
@@ -40,56 +47,79 @@ export function SchoolIdCard({
     school: SchoolCardInfo;
     validUntil?: string | null;
     layout: IdCardEngine;
+    nativeSize?: boolean;
 }) {
+    const engine = nativeSize ? applyDesignNative(design, layout) : layout;
     const def = getDesign(design);
-    const validText = `Valid till ${formatValidUntil(validUntil)}`;
-    const showPhoto = layout.showPhoto !== false;
-    const theme = resolveTheme(design, layout.themes?.[design]);
-    const el = resolveElements(design, layout);
-    const qrValue = scanUrl(kind, person.id);
+    const validText = formatValidUntil(validUntil);
+    const showPhoto = engine.showPhoto !== false;
+    const theme = resolveTheme(design, engine.themes?.[design]);
+    const el = resolveElements(design, engine);
     const showQr = el.qrShow;
     const showId = kind === 'student' && el.showAdmission && !!person.admissionNo;
+    const roleLabel = kind === 'student' ? 'Class-Section' : 'Job role';
+    const cardTitle = kind === 'student' ? 'Student ID Card' : 'Employee ID Card';
+    const useFooterQr = def.qrMode === 'footer';
+    const showHeroName = def.fieldLayout === 'rows' && (def.structure === 'hero' || def.titleMode === 'none');
 
     const cls = [
         'idc-card',
         `idc-d-${design}`,
         `idc-struct-${def.structure}`,
-        `idc-orient-${layout.orientation || 'landscape'}`,
-        `idc-shape-${layout.photoShape || 'rounded'}`,
-        `idc-pos-${layout.photoPosition || 'left'}`,
+        `idc-orient-${engine.orientation}`,
+        `idc-shape-${engine.photoShape}`,
+        `idc-pos-${engine.photoPosition}`,
+        showQr ? 'idc-has-qr' : '',
+        showQr ? `idc-qrmode-${def.qrMode}` : '',
+        showQr ? `idc-qrpos-${def.qrPos}` : '',
     ].filter(Boolean).join(' ');
 
     const logo = school.logoUrl ? (
         <img src={school.logoUrl} alt="" className="idc-logo" />
     ) : (
-        <div className="idc-logo" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 800, color: theme.primary }}>
-            {initials(school.schoolName || 'S')}
-        </div>
+        <div className="idc-logo idc-logo-fallback">{initials(school.schoolName || 'S')}</div>
     );
 
     const schoolName = <div className="idc-school">{school.schoolName || 'School'}</div>;
-    const personName = <div className="idc-name">{person.name}</div>;
-    const role = <div className="idc-role">{person.subtitle || '—'}</div>;
-    const idLine = showId ? <div className="idc-id">Student ID: {person.admissionNo}</div> : null;
-    const valid = <div className="idc-valid">{validText}</div>;
-    const qr = showQr ? <QrCode value={qrValue} sizeMm={el.qrSize} /> : null;
+    const titleEl = <div className="idc-card-title">{cardTitle}</div>;
 
-    const meta = (
-        <div className="idc-meta">
-            {personName}
-            {role}
-            {idLine}
+    const qr = showQr ? (
+        <QrBox kind={kind} id={person.id} sizeMm={el.qrSize} mode={def.qrMode} pos={def.qrPos} />
+    ) : null;
+
+    const rows = (
+        <div className="idc-rows">
+            {!showHeroName && <div className="idc-row"><span>Name</span><b>{person.name}</b></div>}
+            {showId && <div className="idc-row"><span>Student ID</span><b>{person.admissionNo}</b></div>}
+            <div className="idc-row"><span>{roleLabel}</span><b>{person.subtitle || '—'}</b></div>
+            <div className="idc-row"><span>Valid till</span><b>{validText}</b></div>
         </div>
     );
+
+    const stacked = (
+        <div className="idc-meta">
+            <div className="idc-name">{person.name}</div>
+            <div className="idc-role">{person.subtitle || '—'}</div>
+            {showId && <div className="idc-id">Student ID: {person.admissionNo}</div>}
+            {!useFooterQr && <div className="idc-valid">Valid till {validText}</div>}
+        </div>
+    );
+
+    const fields = def.fieldLayout === 'rows' ? (
+        <>
+            {showHeroName && <div className="idc-name">{person.name}</div>}
+            {rows}
+        </>
+    ) : stacked;
 
     const footer = (
         <div className="idc-footer">
-            {valid}
-            {qr}
+            <div className="idc-valid">Valid till {validText}</div>
+            {useFooterQr ? qr : null}
         </div>
     );
 
-    const style = themeToCssVars(theme, layout, design);
+    const style = themeToCssVars(theme, engine, design);
 
     if (def.structure === 'split') {
         return (
@@ -100,33 +130,21 @@ export function SchoolIdCard({
                 </div>
                 <div className="idc-main">
                     {schoolName}
-                    {meta}
+                    {stacked}
                     {footer}
                 </div>
             </article>
         );
     }
 
-    if (def.structure === 'lanyard') {
+    if (def.structure === 'lanyard' || def.structure === 'crest') {
         return (
             <article className={cls} style={style}>
-                <div className="idc-hole" />
+                {def.structure === 'lanyard' && <div className="idc-hole" />}
                 {logo}
                 {schoolName}
                 <Photo person={person} show={showPhoto} />
-                {meta}
-                {footer}
-            </article>
-        );
-    }
-
-    if (def.structure === 'crest') {
-        return (
-            <article className={cls} style={style}>
-                {logo}
-                {schoolName}
-                <Photo person={person} show={showPhoto} />
-                {meta}
+                {stacked}
                 {footer}
             </article>
         );
@@ -137,8 +155,8 @@ export function SchoolIdCard({
             <article className={cls} style={style}>
                 <div className="idc-header">{logo}{schoolName}</div>
                 <div className="idc-hero-photo"><Photo person={person} show={showPhoto} /></div>
-                {meta}
-                {footer}
+                {fields}
+                {!useFooterQr && qr}
             </article>
         );
     }
@@ -146,13 +164,19 @@ export function SchoolIdCard({
     if (def.structure === 'banner') {
         return (
             <article className={cls} style={style}>
-                <div className="idc-header">{logo}{schoolName}</div>
+                <div className="idc-header">
+                    {logo}
+                    <div className="idc-header-text">
+                        {schoolName}
+                        {def.titleMode === 'header' && titleEl}
+                    </div>
+                </div>
+                {def.titleMode === 'body' && titleEl}
                 <div className="idc-body">
                     <Photo person={person} show={showPhoto} />
-                    {meta}
-                    {qr}
+                    <div className="idc-main">{fields}</div>
                 </div>
-                <div className="idc-footer">{valid}</div>
+                {!useFooterQr && qr}
             </article>
         );
     }
@@ -162,7 +186,7 @@ export function SchoolIdCard({
             <div className="idc-header">{logo}{schoolName}</div>
             <div className="idc-body">
                 <Photo person={person} show={showPhoto} />
-                {meta}
+                {stacked}
             </div>
             {footer}
         </article>

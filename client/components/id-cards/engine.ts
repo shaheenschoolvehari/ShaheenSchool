@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { ALL_DESIGN_DEFS, DEFAULT_ELEMENTS, DEFAULT_THEMES, DESIGN_KEYS, getDesign } from './designs';
+import { ALL_DESIGN_DEFS, DEFAULT_ELEMENTS, DEFAULT_THEMES, DESIGN_KEYS, getDesign, nativeSize } from './designs';
 import type { CardElements, IdCardDesignKey, IdCardEngine, IdCardKind, IdCardTheme, TextAlign } from './types';
 
 export { DEFAULT_THEMES } from './designs';
@@ -72,12 +72,13 @@ export function resolveTheme(design: IdCardDesignKey, override?: Partial<IdCardT
 
 export function resolveElements(design: IdCardDesignKey, engine: IdCardEngine): CardElements {
     const over = engine.elements?.[design] || {};
+    const def = getDesign(design);
     const compact = engine.nameSize === 'compact';
     return {
         logoW: clampNum(over.logoW, DEFAULT_ELEMENTS.logoW, 6, 28),
         logoH: clampNum(over.logoH, DEFAULT_ELEMENTS.logoH, 6, 28),
-        photoW: clampNum(over.photoW, DEFAULT_ELEMENTS.photoW, 10, 45),
-        photoH: clampNum(over.photoH, DEFAULT_ELEMENTS.photoH, 10, 50),
+        photoW: clampNum(over.photoW, def.photoW, 10, 45),
+        photoH: clampNum(over.photoH, def.photoH, 10, 50),
         schoolSize: clampNum(over.schoolSize, DEFAULT_ELEMENTS.schoolSize, 7, 18),
         schoolBold: over.schoolBold !== false,
         schoolAlign: ALIGNS.has(over.schoolAlign as TextAlign) ? over.schoolAlign as TextAlign : DEFAULT_ELEMENTS.schoolAlign,
@@ -95,7 +96,17 @@ export function resolveElements(design: IdCardDesignKey, engine: IdCardEngine): 
         validBold: over.validBold !== false,
         validAlign: ALIGNS.has(over.validAlign as TextAlign) ? over.validAlign as TextAlign : DEFAULT_ELEMENTS.validAlign,
         qrShow: over.qrShow !== false,
-        qrSize: clampNum(over.qrSize, DEFAULT_ELEMENTS.qrSize, 8, 32),
+        qrSize: clampNum(over.qrSize, def.qrSize, 8, 32),
+    };
+}
+
+export function applyDesignNative(design: IdCardDesignKey, engine: IdCardEngine): IdCardEngine {
+    const def = getDesign(design);
+    return {
+        ...engine,
+        ...nativeSize(def),
+        photoShape: def.photoShape,
+        photoPosition: def.photoPosition,
     };
 }
 

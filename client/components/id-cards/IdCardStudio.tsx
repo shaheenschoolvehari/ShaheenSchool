@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { showToast } from '@/utils/toastHelper';
 import { DesignEnginePanel } from './DesignEnginePanel';
-import { DEFAULT_ENGINE, designsFor, mergeEngine } from './engine';
+import { applyDesignNative, DEFAULT_ENGINE, designsFor, mergeEngine } from './engine';
+import { getDesign } from './designs';
 import { SchoolIdCard, SamplePerson } from './SchoolIdCard';
 import {
     defaultDesign,
@@ -47,7 +48,6 @@ export function IdCardStudio({
     const totalPeople = useMemo(() => groups.reduce((n, g) => n + g.people.length, 0), [groups]);
     const sample = useMemo(() => SamplePerson(kind), [kind]);
     const activeMeta = designs.find(d => d.key === design) || designs[0];
-    const thumbScale = Math.min(148 / (engine.widthMm * 3.78), 92 / (engine.heightMm * 3.78));
 
     useEffect(() => {
         let cancelled = false;
@@ -60,8 +60,10 @@ export function IdCardStudio({
                 const settings = setRes.ok ? await setRes.json() : null;
                 const year = yearRes.ok ? await yearRes.json() : null;
                 if (cancelled) return;
-                if (settings?.design_key) setDesign(settings.design_key);
-                if (settings?.layout) setEngine(mergeEngine(settings.layout));
+                const key = (settings?.design_key || defaultDesign(kind)) as IdCardDesignKey;
+                const merged = mergeEngine(settings?.layout);
+                setDesign(key);
+                setEngine(applyDesignNative(key, merged));
                 const savedDate = toDateInputValue(settings?.valid_until);
                 const yearEnd = toDateInputValue(year?.end_date);
                 setValidUntil(savedDate || yearEnd);
@@ -101,8 +103,10 @@ export function IdCardStudio({
     };
 
     const chooseDesign = (key: IdCardDesignKey) => {
+        const next = applyDesignNative(key, engine);
         setDesign(key);
-        queueSave({ design: key });
+        setEngine(next);
+        queueSave({ design: key, engine: next });
     };
 
     const changeValid = (value: string) => {
@@ -154,29 +158,41 @@ export function IdCardStudio({
                 <div className="mb-3">
                     <div className="small fw-bold text-uppercase mb-2" style={{ letterSpacing: '0.08em', color: '#64748b' }}>Card design</div>
                     <div className="idc-designs">
-                        {designs.map(d => (
+                        {designs.map(d => {
+                            const def = getDesign(d.key);
+                            const tw = def.orientation === 'portrait' ? 54 : 86;
+                            const th = def.orientation === 'portrait' ? 86 : 54;
+                            const mm = 3.779527559;
+                            const scale = Math.min(148 / (tw * mm), 118 / (th * mm));
+                            const wrapW = tw * mm * scale;
+                            const wrapH = th * mm * scale;
+                            return (
                             <button
                                 key={d.key}
                                 type="button"
-                                className={`idc-design-btn ${design === d.key ? 'active' : ''}`}
+                                className={`idc-design-btn ${design === d.key ? 'active' : ''} idc-thumb-${def.orientation}`}
                                 onClick={() => chooseDesign(d.key)}
                             >
                                 <div className="idc-thumb">
-                                    <div className="idc-thumb-inner" style={{ transform: `scale(${thumbScale})` }}>
-                                        <SchoolIdCard
-                                            kind={kind}
-                                            design={d.key}
-                                            person={sample}
-                                            school={school}
-                                            validUntil={validUntil}
-                                            layout={{ ...engine, showPhoto: true }}
-                                        />
+                                    <div className="idc-thumb-frame" style={{ width: wrapW, height: wrapH }}>
+                                        <div className="idc-thumb-inner" style={{ transform: `scale(${scale})` }}>
+                                            <SchoolIdCard
+                                                kind={kind}
+                                                design={d.key}
+                                                person={sample}
+                                                school={school}
+                                                validUntil={validUntil}
+                                                layout={engine}
+                                                nativeSize
+                                            />
+                                        </div>
                                     </div>
                                 </div>
                                 <div className="idc-design-name">{d.name}</div>
                                 <div className="idc-design-hint">{d.hint}</div>
                             </button>
-                        ))}
+                            );
+                        })}
                     </div>
                 </div>
 
