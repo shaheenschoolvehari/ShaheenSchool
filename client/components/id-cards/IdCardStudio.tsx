@@ -3,11 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { showToast } from '@/utils/toastHelper';
 import { DesignEnginePanel } from './DesignEnginePanel';
-import { DEFAULT_ENGINE, mergeEngine } from './engine';
+import { DEFAULT_ENGINE, designsFor, mergeEngine } from './engine';
 import { SchoolIdCard, SamplePerson } from './SchoolIdCard';
 import {
     defaultDesign,
-    designsFor,
     toDateInputValue,
     type IdCardDesignKey,
     type IdCardEngine,
@@ -127,7 +126,7 @@ export function IdCardStudio({
                             <i className="bi bi-person-badge me-2" style={{ color: '#215E61' }} />
                             {title}
                         </h2>
-                        <p className="idc-sub mb-2">Pick a template, then customize colors, portrait/landscape and size for this school.</p>
+                        <p className="idc-sub mb-2">26 designs, live editor, QR scan page, and per-element size / align / bold controls.</p>
                         <div className="d-flex flex-wrap gap-2">
                             <span className="idc-chip"><i className="bi bi-people" /> {totalPeople} cards</span>
                             <span className="idc-chip"><i className="bi bi-collection" /> {groups.length} groups</span>

@@ -1,6 +1,7 @@
 'use client';
 
-import { resolveTheme, themeToCssVars } from './engine';
+import { getDesign, resolveElements, resolveTheme, themeToCssVars } from './engine';
+import { QrCode, scanUrl } from './QrCode';
 import {
     formatValidUntil,
     type IdCardDesignKey,
@@ -16,15 +17,13 @@ function initials(name: string) {
 }
 
 function Photo({
-    person, show, className,
-}: { person: IdCardPerson; show: boolean; className?: string }) {
+    person, show,
+}: { person: IdCardPerson; show: boolean }) {
     if (!show) return null;
     if (person.photoUrl) {
-        return <img src={person.photoUrl} alt="" className={`idc-photo ${className || ''}`} />;
+        return <img src={person.photoUrl} alt="" className="idc-photo" />;
     }
-    return (
-        <div className={`idc-photo-fallback ${className || ''}`}>{initials(person.name)}</div>
-    );
+    return <div className="idc-photo-fallback">{initials(person.name)}</div>;
 }
 
 export function SchoolIdCard({
@@ -42,18 +41,22 @@ export function SchoolIdCard({
     validUntil?: string | null;
     layout: IdCardEngine;
 }) {
-    const kindLabel = kind === 'employee' ? 'Staff ID' : 'Student ID';
+    const def = getDesign(design);
     const validText = `Valid till ${formatValidUntil(validUntil)}`;
-    const nameCls = layout.nameSize === 'compact' ? 'idc-name compact' : 'idc-name';
     const showPhoto = layout.showPhoto !== false;
     const theme = resolveTheme(design, layout.themes?.[design]);
+    const el = resolveElements(design, layout);
+    const qrValue = scanUrl(kind, person.id);
+    const showQr = el.qrShow;
+    const showId = kind === 'student' && el.showAdmission && !!person.admissionNo;
+
     const cls = [
         'idc-card',
         `idc-d-${design}`,
+        `idc-struct-${def.structure}`,
         `idc-orient-${layout.orientation || 'landscape'}`,
         `idc-shape-${layout.photoShape || 'rounded'}`,
         `idc-pos-${layout.photoPosition || 'left'}`,
-        layout.showKindChip === false ? 'idc-hide-chip' : '',
     ].filter(Boolean).join(' ');
 
     const logo = school.logoUrl ? (
@@ -64,26 +67,31 @@ export function SchoolIdCard({
         </div>
     );
 
-    const header = (
-        <div className="idc-header">
-            {logo}
-            <div className="idc-school">{school.schoolName || 'School'}</div>
-        </div>
-    );
+    const schoolName = <div className="idc-school">{school.schoolName || 'School'}</div>;
+    const personName = <div className="idc-name">{person.name}</div>;
+    const role = <div className="idc-role">{person.subtitle || '—'}</div>;
+    const idLine = showId ? <div className="idc-id">Student ID: {person.admissionNo}</div> : null;
+    const valid = <div className="idc-valid">{validText}</div>;
+    const qr = showQr ? <QrCode value={qrValue} sizeMm={el.qrSize} /> : null;
 
     const meta = (
         <div className="idc-meta">
-            <span className="idc-kind-chip">{kindLabel}</span>
-            <div className={nameCls}>{person.name}</div>
-            <div className="idc-role">{person.subtitle || '—'}</div>
+            {personName}
+            {role}
+            {idLine}
         </div>
     );
 
-    const footer = <div className="idc-footer"><span className="idc-valid">{validText}</span></div>;
+    const footer = (
+        <div className="idc-footer">
+            {valid}
+            {qr}
+        </div>
+    );
 
-    const style = themeToCssVars(theme, layout);
+    const style = themeToCssVars(theme, layout, design);
 
-    if (design === 'staffsplit') {
+    if (def.structure === 'split') {
         return (
             <article className={cls} style={style}>
                 <div className="idc-side">
@@ -91,7 +99,7 @@ export function SchoolIdCard({
                     <Photo person={person} show={showPhoto} />
                 </div>
                 <div className="idc-main">
-                    <div className="idc-school">{school.schoolName || 'School'}</div>
+                    {schoolName}
                     {meta}
                     {footer}
                 </div>
@@ -99,12 +107,12 @@ export function SchoolIdCard({
         );
     }
 
-    if (design === 'lanyard') {
+    if (def.structure === 'lanyard') {
         return (
             <article className={cls} style={style}>
                 <div className="idc-hole" />
                 {logo}
-                <div className="idc-school">{school.schoolName || 'School'}</div>
+                {schoolName}
                 <Photo person={person} show={showPhoto} />
                 {meta}
                 {footer}
@@ -112,21 +120,46 @@ export function SchoolIdCard({
         );
     }
 
-    if (design === 'crest') {
+    if (def.structure === 'crest') {
         return (
             <article className={cls} style={style}>
                 {logo}
-                <div className="idc-school">{school.schoolName || 'School'}</div>
+                {schoolName}
                 <Photo person={person} show={showPhoto} />
                 {meta}
                 {footer}
+            </article>
+        );
+    }
+
+    if (def.structure === 'hero') {
+        return (
+            <article className={cls} style={style}>
+                <div className="idc-header">{logo}{schoolName}</div>
+                <div className="idc-hero-photo"><Photo person={person} show={showPhoto} /></div>
+                {meta}
+                {footer}
+            </article>
+        );
+    }
+
+    if (def.structure === 'banner') {
+        return (
+            <article className={cls} style={style}>
+                <div className="idc-header">{logo}{schoolName}</div>
+                <div className="idc-body">
+                    <Photo person={person} show={showPhoto} />
+                    {meta}
+                    {qr}
+                </div>
+                <div className="idc-footer">{valid}</div>
             </article>
         );
     }
 
     return (
         <article className={cls} style={style}>
-            {header}
+            <div className="idc-header">{logo}{schoolName}</div>
             <div className="idc-body">
                 <Photo person={person} show={showPhoto} />
                 {meta}
@@ -139,5 +172,5 @@ export function SchoolIdCard({
 export function SamplePerson(kind: IdCardKind): IdCardPerson {
     return kind === 'employee'
         ? { id: 'sample-emp', name: 'Sara Ahmed', subtitle: 'Senior Teacher' }
-        : { id: 'sample-stu', name: 'Ali Hassan', subtitle: 'Class 5 — A' };
+        : { id: 'sample-stu', name: 'Ali Hassan', subtitle: 'Class 5 — A', admissionNo: 'ADM-0001' };
 }

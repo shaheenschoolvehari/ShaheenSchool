@@ -1,8 +1,13 @@
 export type IdCardKind = 'student' | 'employee';
 
-export type StudentDesignKey = 'emerald' | 'crest' | 'sunrise' | 'ribbon' | 'navyband';
-export type EmployeeDesignKey = 'executive' | 'staffsplit' | 'lanyard' | 'slate' | 'goldline';
-export type IdCardDesignKey = StudentDesignKey | EmployeeDesignKey;
+export type IdCardDesignKey =
+    | 'emerald' | 'crest' | 'sunrise' | 'ribbon' | 'navyband'
+    | 'executive' | 'staffsplit' | 'lanyard' | 'slate' | 'goldline'
+    | 'rusafi' | 'cornercut' | 'waveteal' | 'orangewave' | 'diagstripe'
+    | 'portraitglow' | 'ribbonlane' | 'geoheader' | 'archphoto'
+    | 'metro' | 'duotone' | 'frame' | 'badgecircle' | 'aurora' | 'linen' | 'pulse';
+
+export type TextAlign = 'left' | 'center' | 'right';
 
 export type IdCardTheme = {
     primary: string;
@@ -11,6 +16,31 @@ export type IdCardTheme = {
     text: string;
     headerText: string;
     footerText: string;
+};
+
+export type CardElements = {
+    logoW: number;
+    logoH: number;
+    photoW: number;
+    photoH: number;
+    schoolSize: number;
+    schoolBold: boolean;
+    schoolAlign: TextAlign;
+    nameSize: number;
+    nameBold: boolean;
+    nameAlign: TextAlign;
+    roleSize: number;
+    roleBold: boolean;
+    roleAlign: TextAlign;
+    idSize: number;
+    idBold: boolean;
+    idAlign: TextAlign;
+    showAdmission: boolean;
+    validSize: number;
+    validBold: boolean;
+    validAlign: TextAlign;
+    qrShow: boolean;
+    qrSize: number;
 };
 
 export type IdCardEngine = {
@@ -26,9 +56,9 @@ export type IdCardEngine = {
     photoPosition: 'left' | 'right' | 'top';
     showKindChip: boolean;
     themes: Partial<Record<IdCardDesignKey, Partial<IdCardTheme>>>;
+    elements: Partial<Record<IdCardDesignKey, Partial<CardElements>>>;
 };
 
-/** @deprecated use IdCardEngine */
 export type IdCardLayout = IdCardEngine;
 
 export type IdCardPerson = {
@@ -36,6 +66,7 @@ export type IdCardPerson = {
     name: string;
     subtitle: string;
     photoUrl?: string | null;
+    admissionNo?: string | null;
 };
 
 export type IdCardGroup = {
@@ -56,22 +87,6 @@ export type IdCardDesignMeta = {
     hint: string;
 };
 
-export const STUDENT_DESIGNS: IdCardDesignMeta[] = [
-    { key: 'emerald', name: 'Emerald', hint: 'Teal header, photo left' },
-    { key: 'crest', name: 'Crest', hint: 'Centered school badge' },
-    { key: 'sunrise', name: 'Sunrise', hint: 'Orange band, overlapping photo' },
-    { key: 'ribbon', name: 'Ribbon', hint: 'Diagonal teal ribbon' },
-    { key: 'navyband', name: 'Navy Band', hint: 'Navy header, gold line' },
-];
-
-export const EMPLOYEE_DESIGNS: IdCardDesignMeta[] = [
-    { key: 'executive', name: 'Executive', hint: 'Navy & gold staff card' },
-    { key: 'staffsplit', name: 'Split Panel', hint: 'Navy side panel' },
-    { key: 'lanyard', name: 'Lanyard', hint: 'Punch-hole staff badge' },
-    { key: 'slate', name: 'Slate', hint: 'Dark charcoal staff ID' },
-    { key: 'goldline', name: 'Gold Line', hint: 'White card, gold border' },
-];
-
 export const DEFAULT_LAYOUT: IdCardLayout = {
     showPhoto: true,
     cardsPerRow: 2,
@@ -85,14 +100,11 @@ export const DEFAULT_LAYOUT: IdCardLayout = {
     photoPosition: 'left',
     showKindChip: true,
     themes: {},
+    elements: {},
 };
 
 export function defaultDesign(kind: IdCardKind): IdCardDesignKey {
     return kind === 'employee' ? 'executive' : 'emerald';
-}
-
-export function designsFor(kind: IdCardKind): IdCardDesignMeta[] {
-    return kind === 'employee' ? EMPLOYEE_DESIGNS : STUDENT_DESIGNS;
 }
 
 export function formatValidUntil(value?: string | null): string {

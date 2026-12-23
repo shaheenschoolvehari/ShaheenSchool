@@ -115,7 +115,9 @@ System ko `/students/id-cards` par student ID cards dena hoga:
 - cards class aur section ke hisab se group karke dikhana
 - valid date save karna (default active academic year end)
 - print support
-- design engine: har template ke colors, portrait/landscape, size (mm), photo shape/position customize karna; school color scheme apply aur reset; settings school-wise save
+- 20+ default card designs, design engine se colors, portrait/landscape, size, fonts, alignment, photo/QR dimensions (slider + type) live preview ke sath
+- Student ID = admission number (Staff ID nahi)
+- optional QR code; scan par sirf school name, student/employee name, Student ID/class-section ya job role, valid date
 
 ---
 

@@ -16,6 +16,7 @@ type Student = {
     class_name?: string;
     section_name?: string;
     image_url?: string;
+    admission_no?: string;
     status?: string;
 };
 
@@ -121,6 +122,7 @@ export default function StudentIdCardsPage() {
                 name: fullName(s) || 'Student',
                 subtitle: `${className} — ${sectionName}`,
                 photoUrl: mediaUrl(s.image_url),
+                admissionNo: s.admission_no || '',
             });
         }
         const list = Array.from(map.values());
