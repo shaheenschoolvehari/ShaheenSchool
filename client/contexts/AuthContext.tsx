@@ -87,6 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setUser(data);
             sessionStorage.setItem(SESSION_KEY, JSON.stringify(data));
             localStorage.setItem(OFFLINE_SESSION_KEY, JSON.stringify(data));
+            try { sessionStorage.removeItem(`ann_popup_hidden_${data.id}`); } catch { /* ignore */ }
 
             if (rememberMe) {
                 localStorage.setItem(REMEMBER_KEY, JSON.stringify(data));
@@ -123,10 +124,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
         } catch (e) {}
 
+        const closedUserId = user?.id;
         setUser(null);
         sessionStorage.removeItem(SESSION_KEY);
         localStorage.removeItem(REMEMBER_KEY);
         localStorage.removeItem(OFFLINE_SESSION_KEY);
+        try { if (closedUserId) sessionStorage.removeItem(`ann_popup_hidden_${closedUserId}`); } catch { /* ignore */ }
         router.push('/login');
     }, [user, router]);
 

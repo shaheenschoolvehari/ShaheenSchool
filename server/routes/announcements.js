@@ -335,9 +335,7 @@ router.get('/active-popups', async (req, res) => {
             idx += 1;
         }
 
-        const { clause, nextIdx } = audienceMatchSql('t', ctx, params, idx);
-        params.push(ctx.userId);
-        const userParam = nextIdx;
+        const { clause } = audienceMatchSql('t', ctx, params, idx);
 
         const sql = `
             SELECT ann.*,
@@ -362,12 +360,6 @@ router.get('/active-popups', async (req, res) => {
                       AND (n.user_id = $1 ${notifExtra})
                 )
                 OR ${clause}
-              )
-              AND NOT EXISTS (
-                  SELECT 1 FROM announcement_reads ar
-                  WHERE ar.announcement_id = ann.announcement_id
-                    AND ar.user_id = $${userParam}
-                    AND ar.popup_dismissed = TRUE
               )
             ORDER BY CASE ann.priority
                         WHEN 'urgent' THEN 1
