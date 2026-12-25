@@ -13,17 +13,24 @@ import {
     type IdCardEngine,
     type IdCardGroup,
     type IdCardKind,
+    type IdCardPerson,
     type SchoolCardInfo,
 } from './types';
 import './id-cards.css';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'https://shaheenschool.onrender.com';
+const PAGE_SIZE = 12;
+
+function personKey(id: string | number) {
+    return String(id);
+}
 
 export function IdCardStudio({
     kind,
     title,
     groups,
     loading,
+    awaitingLoad,
     school,
     filters,
     extraActions,
@@ -32,6 +39,7 @@ export function IdCardStudio({
     title: string;
     groups: IdCardGroup[];
     loading: boolean;
+    awaitingLoad?: boolean;
     school: SchoolCardInfo;
     filters?: React.ReactNode;
     extraActions?: React.ReactNode;
@@ -42,12 +50,29 @@ export function IdCardStudio({
     const [engine, setEngine] = useState<IdCardEngine>(DEFAULT_ENGINE);
     const [saving, setSaving] = useState(false);
     const [savedFlash, setSavedFlash] = useState(false);
-    const [editorOpen, setEditorOpen] = useState(true);
+    const [editorOpen, setEditorOpen] = useState(false);
+    const [page, setPage] = useState(1);
+    const [selected, setSelected] = useState<Set<string>>(new Set());
+    const [printing, setPrinting] = useState(false);
     const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const totalPeople = useMemo(() => groups.reduce((n, g) => n + g.people.length, 0), [groups]);
+    const allPeople = useMemo(() => {
+        const list: { group: IdCardGroup; person: IdCardPerson }[] = [];
+        for (const group of groups) {
+            for (const person of group.people) list.push({ group, person });
+        }
+        return list;
+    }, [groups]);
+
+    const totalPeople = allPeople.length;
+    const idsSig = useMemo(() => allPeople.map(p => personKey(p.person.id)).join(','), [allPeople]);
     const sample = useMemo(() => SamplePerson(kind), [kind]);
     const activeMeta = designs.find(d => d.key === design) || designs[0];
+
+    useEffect(() => {
+        setPage(1);
+        setSelected(new Set());
+    }, [idsSig]);
 
     useEffect(() => {
         let cancelled = false;
@@ -119,7 +144,106 @@ export function IdCardStudio({
         queueSave({ engine: next });
     };
 
-    const printCards = () => window.print();
+    const totalPages = Math.max(1, Math.ceil(totalPeople / PAGE_SIZE));
+    const safePage = Math.min(page, totalPages);
+    const pageSlice = allPeople.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+    const pageGroups = useMemo(() => {
+        const map = new Map<string, IdCardGroup>();
+        for (const row of pageSlice) {
+            if (!map.has(row.group.key)) {
+                map.set(row.group.key, { ...row.group, people: [] });
+            }
+            map.get(row.group.key)!.people.push(row.person);
+        }
+        return Array.from(map.values());
+    }, [pageSlice]);
+
+    const pageIds = pageSlice.map(r => personKey(r.person.id));
+    const selectedOnPage = pageIds.filter(id => selected.has(id)).length;
+    const allPageSelected = pageIds.length > 0 && selectedOnPage === pageIds.length;
+
+    const toggleOne = (id: string) => {
+        setSelected(prev => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
+    };
+
+    const togglePage = () => {
+        setSelected(prev => {
+            const next = new Set(prev);
+            if (allPageSelected) pageIds.forEach(id => next.delete(id));
+            else pageIds.forEach(id => next.add(id));
+            return next;
+        });
+    };
+
+    const selectAllLoaded = () => {
+        setSelected(new Set(allPeople.map(r => personKey(r.person.id))));
+    };
+
+    const clearSelected = () => setSelected(new Set());
+
+    const selectedPeople = useMemo(
+        () => allPeople.filter(r => selected.has(personKey(r.person.id))).map(r => r.person),
+        [allPeople, selected]
+    );
+
+    useEffect(() => {
+        if (!printing) return;
+        let cancelled = false;
+        const run = async () => {
+            const root = document.querySelector('.idc-print-sheet');
+            const imgs = root ? Array.from(root.querySelectorAll('img')) : [];
+            await Promise.all(imgs.map(img => (
+                img.complete ? Promise.resolve() : new Promise<void>(resolve => {
+                    img.onload = () => resolve();
+                    img.onerror = () => resolve();
+                })
+            )));
+            if (cancelled) return;
+            window.print();
+            if (!cancelled) setPrinting(false);
+        };
+        const t = window.setTimeout(run, 80);
+        return () => {
+            cancelled = true;
+            window.clearTimeout(t);
+        };
+    }, [printing]);
+
+    const printSelected = () => {
+        if (!selected.size) {
+            showToast.error('Select cards to print');
+            return;
+        }
+        setPrinting(true);
+    };
+
+    const renderCard = (person: IdCardPerson, opts?: { selectable?: boolean }) => {
+        const id = personKey(person.id);
+        const isOn = selected.has(id);
+        return (
+            <div key={id} className={`idc-card-wrap ${opts?.selectable ? '' : ''}`}>
+                {opts?.selectable && (
+                    <label className="idc-select">
+                        <input type="checkbox" checked={isOn} onChange={() => toggleOne(id)} />
+                        <span>Select</span>
+                    </label>
+                )}
+                <SchoolIdCard
+                    kind={kind}
+                    design={design}
+                    person={person}
+                    school={school}
+                    validUntil={validUntil}
+                    layout={engine}
+                />
+            </div>
+        );
+    };
 
     return (
         <div className="idc-studio container-fluid py-3">
@@ -130,10 +254,10 @@ export function IdCardStudio({
                             <i className="bi bi-person-badge me-2" style={{ color: '#215E61' }} />
                             {title}
                         </h2>
-                        <p className="idc-sub mb-2">26 designs, live editor, QR scan page, and per-element size / align / bold controls.</p>
+                        <p className="idc-sub mb-2">Pick a design, set filters, then load cards. Print only the cards you select.</p>
                         <div className="d-flex flex-wrap gap-2">
-                            <span className="idc-chip"><i className="bi bi-people" /> {totalPeople} cards</span>
-                            <span className="idc-chip"><i className="bi bi-collection" /> {groups.length} groups</span>
+                            <span className="idc-chip"><i className="bi bi-people" /> {awaitingLoad ? '—' : totalPeople} loaded</span>
+                            <span className="idc-chip"><i className="bi bi-check2-square" /> {selected.size} selected</span>
                             <span className="idc-chip"><i className="bi bi-aspect-ratio" /> {engine.widthMm}×{engine.heightMm}mm · {engine.orientation}</span>
                             {saving && <span className="idc-chip"><i className="bi bi-cloud-arrow-up" /> Saving…</span>}
                             {savedFlash && !saving && <span className="idc-chip"><i className="bi bi-check2-circle" /> Settings saved</span>}
@@ -148,9 +272,6 @@ export function IdCardStudio({
                         >
                             <i className="bi bi-sliders me-1" />
                             {editorOpen ? 'Hide editor' : 'Edit design'}
-                        </button>
-                        <button className="btn btn-sm px-3" style={{ background: '#215E61', color: '#fff' }} onClick={printCards} disabled={!totalPeople}>
-                            <i className="bi bi-printer me-1" /> Print cards
                         </button>
                     </div>
                 </div>
@@ -184,6 +305,7 @@ export function IdCardStudio({
                                                 validUntil={validUntil}
                                                 layout={engine}
                                                 nativeSize
+                                                hideQr
                                             />
                                         </div>
                                     </div>
@@ -219,41 +341,97 @@ export function IdCardStudio({
             </div>
 
             {loading ? (
-                <div className="d-flex justify-content-center py-5"><div className="spinner-border" style={{ color: '#215E61' }} /></div>
+                <div className="d-flex justify-content-center py-5 idc-no-print"><div className="spinner-border" style={{ color: '#215E61' }} /></div>
+            ) : awaitingLoad ? (
+                <div className="text-center py-5 text-muted idc-no-print">
+                    <i className="bi bi-funnel fs-1 d-block mb-2" />
+                    Set filters, then click <strong>Load cards</strong>.
+                </div>
             ) : groups.length === 0 ? (
-                <div className="text-center py-5 text-muted">
+                <div className="text-center py-5 text-muted idc-no-print">
                     <i className="bi bi-person-vcard fs-1 d-block mb-2" />
                     No records found for the current filters.
                 </div>
             ) : (
-                groups.map(group => (
-                    <section key={group.key} className="idc-group">
-                        <div className="idc-group-head">
-                            <div>
-                                <h3 className="idc-group-title">{group.title}</h3>
-                                {group.subtitle && <div className="idc-group-sub">{group.subtitle}</div>}
-                            </div>
-                            <span className="idc-chip">{group.people.length}</span>
+                <div className="idc-no-print">
+                    <div className="idc-results-bar">
+                        <div className="d-flex flex-wrap align-items-center gap-2">
+                            <label className="idc-select-inline mb-0">
+                                <input type="checkbox" checked={allPageSelected} onChange={togglePage} />
+                                Select this page
+                            </label>
+                            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={selectAllLoaded}>
+                                Select all {totalPeople}
+                            </button>
+                            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={clearSelected} disabled={!selected.size}>
+                                Clear
+                            </button>
+                            <span className="small text-muted">{selected.size} selected · page {safePage} of {totalPages}</span>
                         </div>
-                        <div
-                            className="idc-grid"
-                            style={{ gridTemplateColumns: `repeat(${engine.cardsPerRow}, max-content)` }}
+                        <button
+                            type="button"
+                            className="btn btn-sm px-3"
+                            style={{ background: '#215E61', color: '#fff' }}
+                            onClick={printSelected}
+                            disabled={!selected.size || printing}
                         >
-                            {group.people.map(person => (
-                                <div key={person.id} className="idc-card-wrap">
-                                    <SchoolIdCard
-                                        kind={kind}
-                                        design={design}
-                                        person={person}
-                                        school={school}
-                                        validUntil={validUntil}
-                                        layout={engine}
-                                    />
+                            <i className="bi bi-printer me-1" />
+                            {printing ? 'Preparing print…' : `Print selected (${selected.size})`}
+                        </button>
+                    </div>
+
+                    {pageGroups.map(group => (
+                        <section key={group.key} className="idc-group">
+                            <div className="idc-group-head">
+                                <div>
+                                    <h3 className="idc-group-title">{group.title}</h3>
+                                    {group.subtitle && <div className="idc-group-sub">{group.subtitle}</div>}
                                 </div>
-                            ))}
+                                <span className="idc-chip">{group.people.length} on this page</span>
+                            </div>
+                            <div
+                                className="idc-grid"
+                                style={{ gridTemplateColumns: `repeat(${engine.cardsPerRow}, max-content)` }}
+                            >
+                                {group.people.map(person => renderCard(person, { selectable: true }))}
+                            </div>
+                        </section>
+                    ))}
+
+                    {totalPages > 1 && (
+                        <div className="idc-pager">
+                            <button type="button" className="btn btn-sm btn-outline-secondary" disabled={safePage <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>
+                                Previous
+                            </button>
+                            <span className="small fw-semibold">Page {safePage} / {totalPages}</span>
+                            <button type="button" className="btn btn-sm btn-outline-secondary" disabled={safePage >= totalPages} onClick={() => setPage(p => Math.min(totalPages, p + 1))}>
+                                Next
+                            </button>
                         </div>
-                    </section>
-                ))
+                    )}
+                </div>
+            )}
+
+            {printing && (
+                <div className="idc-print-sheet" aria-hidden>
+                    <div
+                        className="idc-print-grid"
+                        style={{ gridTemplateColumns: `repeat(${engine.cardsPerRow}, max-content)` }}
+                    >
+                        {selectedPeople.map(person => (
+                            <div key={personKey(person.id)} className="idc-print-item">
+                                <SchoolIdCard
+                                    kind={kind}
+                                    design={design}
+                                    person={person}
+                                    school={school}
+                                    validUntil={validUntil}
+                                    layout={engine}
+                                />
+                            </div>
+                        ))}
+                    </div>
+                </div>
             )}
         </div>
     );

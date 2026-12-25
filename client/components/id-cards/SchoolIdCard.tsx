@@ -18,7 +18,7 @@ function initials(name: string) {
 
 function Photo({ person, show }: { person: IdCardPerson; show: boolean }) {
     if (!show) return null;
-    if (person.photoUrl) return <img src={person.photoUrl} alt="" className="idc-photo" />;
+    if (person.photoUrl) return <img src={person.photoUrl} alt="" className="idc-photo" decoding="async" loading="eager" />;
     return <div className="idc-photo-fallback">{initials(person.name)}</div>;
 }
 
@@ -39,7 +39,7 @@ function QrBox({
 }
 
 export function SchoolIdCard({
-    kind, design, person, school, validUntil, layout, nativeSize = false,
+    kind, design, person, school, validUntil, layout, nativeSize = false, hideQr = false,
 }: {
     kind: IdCardKind;
     design: IdCardDesignKey;
@@ -48,6 +48,7 @@ export function SchoolIdCard({
     validUntil?: string | null;
     layout: IdCardEngine;
     nativeSize?: boolean;
+    hideQr?: boolean;
 }) {
     const engine = nativeSize ? applyDesignNative(design, layout) : layout;
     const def = getDesign(design);
@@ -55,7 +56,7 @@ export function SchoolIdCard({
     const showPhoto = engine.showPhoto !== false;
     const theme = resolveTheme(design, engine.themes?.[design]);
     const el = resolveElements(design, engine);
-    const showQr = el.qrShow;
+    const showQr = !hideQr && el.qrShow;
     const showId = kind === 'student' && el.showAdmission && !!person.admissionNo;
     const roleLabel = kind === 'student' ? 'Class-Section' : 'Job role';
     const cardTitle = kind === 'student' ? 'Student ID Card' : 'Employee ID Card';

@@ -13,6 +13,7 @@ type Employee = {
     designation?: string;
     department_name?: string;
     status?: string;
+    image_url?: string;
 };
 
 function mediaUrl(path?: string | null) {
@@ -28,9 +29,12 @@ function fullName(e: Employee) {
 
 export default function EmployeeIdCardsPage() {
     const [employees, setEmployees] = useState<Employee[]>([]);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(false);
+    const [fetchingList, setFetchingList] = useState(true);
+    const [loaded, setLoaded] = useState(false);
     const [school, setSchool] = useState<SchoolCardInfo>({ schoolName: 'School', logoUrl: '' });
     const [filters, setFilters] = useState({ designation: '', keyword: '', status: 'Active' });
+    const [applied, setApplied] = useState(filters);
 
     useEffect(() => {
         fetch(`${API}/settings`)
@@ -43,15 +47,13 @@ export default function EmployeeIdCardsPage() {
                 });
             })
             .catch(() => {});
-    }, []);
 
-    useEffect(() => {
-        setLoading(true);
+        setFetchingList(true);
         fetch(`${API}/hrm/employees`)
             .then(r => r.ok ? r.json() : [])
             .then(setEmployees)
             .catch(() => setEmployees([]))
-            .finally(() => setLoading(false));
+            .finally(() => setFetchingList(false));
     }, []);
 
     const designations = useMemo(() => {
@@ -60,11 +62,19 @@ export default function EmployeeIdCardsPage() {
         return Array.from(set).sort((a, b) => a.localeCompare(b));
     }, [employees]);
 
+    const loadCards = () => {
+        setLoading(true);
+        setApplied({ ...filters });
+        setLoaded(true);
+        setLoading(false);
+    };
+
     const groups = useMemo<IdCardGroup[]>(() => {
-        const kw = filters.keyword.trim().toLowerCase();
+        if (!loaded) return [];
+        const kw = applied.keyword.trim().toLowerCase();
         const filtered = employees.filter(e => {
-            if (filters.status && (e.status || 'Active') !== filters.status) return false;
-            if (filters.designation && (e.designation || '').trim() !== filters.designation) return false;
+            if (applied.status && (e.status || 'Active') !== applied.status) return false;
+            if (applied.designation && (e.designation || '').trim() !== applied.designation) return false;
             if (kw) {
                 const blob = `${fullName(e)} ${e.designation || ''} ${e.department_name || ''}`.toLowerCase();
                 if (!blob.includes(kw)) return false;
@@ -88,6 +98,7 @@ export default function EmployeeIdCardsPage() {
                 id: e.employee_id,
                 name: fullName(e) || 'Employee',
                 subtitle: role,
+                photoUrl: mediaUrl(e.image_url),
             });
         }
         const list = Array.from(map.values());
@@ -96,14 +107,15 @@ export default function EmployeeIdCardsPage() {
             g.people.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
         }
         return list;
-    }, [employees, filters]);
+    }, [employees, applied, loaded]);
 
     return (
         <IdCardStudio
             kind="employee"
             title="Employee ID Cards"
             groups={groups}
-            loading={loading}
+            loading={fetchingList || loading}
+            awaitingLoad={!loaded}
             school={school}
             filters={
                 <div className="idc-filters">
@@ -137,7 +149,20 @@ export default function EmployeeIdCardsPage() {
                             placeholder="Name or job role"
                             value={filters.keyword}
                             onChange={e => setFilters({ ...filters, keyword: e.target.value })}
+                            onKeyDown={e => { if (e.key === 'Enter') loadCards(); }}
                         />
+                    </div>
+                    <div>
+                        <button
+                            type="button"
+                            className="btn btn-sm px-3"
+                            style={{ background: '#215E61', color: '#fff' }}
+                            onClick={loadCards}
+                            disabled={fetchingList || loading}
+                        >
+                            <i className="bi bi-search me-1" />
+                            {loading ? 'Loading…' : 'Load cards'}
+                        </button>
                     </div>
                 </div>
             }

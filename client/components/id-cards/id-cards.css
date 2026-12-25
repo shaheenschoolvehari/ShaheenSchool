@@ -36,6 +36,31 @@
 .idc-design-btn.idc-thumb-portrait { min-width: 112px; }
 .idc-design-btn.idc-thumb-landscape { min-width: 168px; }
 .idc-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.idc-results-bar {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 10px; background: #fff; border: 1px solid #e6ecec; border-radius: 14px;
+    padding: 10px 14px; margin-bottom: 14px;
+    position: sticky; top: 8px; z-index: 8;
+    box-shadow: 0 6px 18px rgba(35, 61, 77, 0.06);
+}
+.idc-select-inline {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 13px; font-weight: 600; color: #233D4D; cursor: pointer;
+}
+.idc-select {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 12px; font-weight: 700; color: #215E61;
+    margin-bottom: 6px; cursor: pointer; user-select: none;
+}
+.idc-select input, .idc-select-inline input { accent-color: #215E61; }
+.idc-card-wrap { display: flex; flex-direction: column; align-items: flex-start; }
+.idc-pager {
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+    padding: 8px 0 16px;
+}
+.idc-print-sheet { display: none; }
+.idc-print-grid { display: grid; gap: 6mm; justify-content: start; }
+.idc-print-item { break-inside: avoid; page-break-inside: avoid; }
 .idc-group {
     background: #fff; border: 1px solid #e6ecec; border-radius: 16px;
     padding: 16px; margin-bottom: 18px;
@@ -48,7 +73,6 @@
 .idc-group-title { font-weight: 800; color: #215E61; margin: 0; }
 .idc-group-sub { color: #64748b; font-size: 13px; }
 .idc-grid { display: grid; gap: 12px; justify-content: start; }
-.idc-card-wrap { display: flex; justify-content: center; }
 
 .idc-engine {
     margin-top: 14px; padding-top: 14px; border-top: 1px solid #e6ecec;
@@ -98,7 +122,10 @@
 .idc-photo, .idc-photo-fallback {
     width: var(--idc-photo-w, 20mm); height: var(--idc-photo-h, 24mm);
 }
-.idc-photo { object-fit: cover; background: #e8f1f1; flex-shrink: 0; }
+.idc-photo {
+    object-fit: cover; background: #e8f1f1; flex-shrink: 0;
+    image-rendering: auto;
+}
 .idc-photo-fallback {
     display: flex; align-items: center; justify-content: center;
     font-weight: 800; letter-spacing: 0.04em; flex-shrink: 0;
@@ -607,14 +634,40 @@
 .idc-d-pulse.idc-has-qr .idc-rows, .idc-d-pulse.idc-has-qr .idc-main { padding-bottom: 0; }
 
 @media print {
-    .idc-no-print { display: none !important; }
-    .idc-studio { background: #fff !important; }
-    .idc-group { border: none; box-shadow: none; padding: 0; margin: 0 0 6mm; break-inside: avoid; }
-    .idc-group-head { border-bottom: 0.3mm solid var(--idc-primary, #215E61); }
-    .idc-card { box-shadow: none; break-inside: avoid; page-break-inside: avoid; }
-    .idc-grid { gap: 5mm; }
-    .sl-main { width: 210mm !important; max-width: 210mm !important; }
     @page { size: A4 portrait; margin: 8mm; }
+    html, body {
+        background: #fff !important;
+        width: auto !important;
+        height: auto !important;
+        overflow: visible !important;
+    }
+    * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+        color-adjust: exact !important;
+    }
+    .sl-sidebar, .sl-topbar, .sl-bottom-nav, .sl-overlay, .sl-bottom-sheet, .sl-sheet-backdrop {
+        display: none !important;
+    }
+    .sl-main {
+        margin: 0 !important; padding: 0 !important;
+        width: 100% !important; max-width: none !important;
+        overflow: visible !important;
+    }
+    .idc-no-print { display: none !important; }
+    .idc-studio { background: #fff !important; box-shadow: none !important; padding: 0 !important; }
+    .idc-print-sheet { display: block !important; }
+    .idc-print-grid { gap: 6mm; }
+    .idc-print-item, .idc-card {
+        box-shadow: none !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+    .idc-photo {
+        image-rendering: high-quality;
+        -ms-interpolation-mode: bicubic;
+    }
+    .idc-qr { shape-rendering: crispEdges; }
 }
 @media (max-width: 991px) {
     .idc-engine-grid { grid-template-columns: 1fr; }

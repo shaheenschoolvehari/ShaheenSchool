@@ -41,7 +41,8 @@ export default function StudentIdCardsPage() {
     const [students, setStudents] = useState<Student[]>([]);
     const [classes, setClasses] = useState<ClassItem[]>([]);
     const [sections, setSections] = useState<SectionItem[]>([]);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(false);
+    const [loaded, setLoaded] = useState(false);
     const [school, setSchool] = useState<SchoolCardInfo>({ schoolName: 'School', logoUrl: '' });
     const [filters, setFilters] = useState({ class_id: '', section_id: '', keyword: '', status: 'Active' });
 
@@ -81,25 +82,24 @@ export default function StudentIdCardsPage() {
             .catch(() => setSections([]));
     }, [filters.class_id]);
 
-    useEffect(() => {
-        const t = setTimeout(async () => {
-            setLoading(true);
-            try {
-                const q = new URLSearchParams();
-                if (filters.class_id) q.set('class_id', filters.class_id);
-                if (filters.section_id) q.set('section_id', filters.section_id);
-                if (filters.keyword) q.set('keyword', filters.keyword);
-                if (filters.status) q.set('status', filters.status);
-                const res = await fetch(`${API}/students?${q.toString()}`);
-                if (res.ok) setStudents(await res.json());
-            } catch {
-                setStudents([]);
-            } finally {
-                setLoading(false);
-            }
-        }, 250);
-        return () => clearTimeout(t);
-    }, [filters]);
+    const loadCards = async () => {
+        setLoading(true);
+        try {
+            const q = new URLSearchParams();
+            if (filters.class_id) q.set('class_id', filters.class_id);
+            if (filters.section_id) q.set('section_id', filters.section_id);
+            if (filters.keyword) q.set('keyword', filters.keyword);
+            if (filters.status) q.set('status', filters.status);
+            const res = await fetch(`${API}/students?${q.toString()}`);
+            setStudents(res.ok ? await res.json() : []);
+            setLoaded(true);
+        } catch {
+            setStudents([]);
+            setLoaded(true);
+        } finally {
+            setLoading(false);
+        }
+    };
 
     const groups = useMemo<IdCardGroup[]>(() => {
         const map = new Map<string, IdCardGroup & { classId: number; sectionId: number }>();
@@ -139,8 +139,9 @@ export default function StudentIdCardsPage() {
         <IdCardStudio
             kind="student"
             title="Student School Cards"
-            groups={groups}
+            groups={loaded ? groups : []}
             loading={loading}
+            awaitingLoad={!loaded}
             school={school}
             filters={
                 <div className="idc-filters">
@@ -187,7 +188,20 @@ export default function StudentIdCardsPage() {
                             placeholder="Name or admission no"
                             value={filters.keyword}
                             onChange={e => setFilters({ ...filters, keyword: e.target.value })}
+                            onKeyDown={e => { if (e.key === 'Enter') loadCards(); }}
                         />
+                    </div>
+                    <div>
+                        <button
+                            type="button"
+                            className="btn btn-sm px-3"
+                            style={{ background: '#215E61', color: '#fff' }}
+                            onClick={loadCards}
+                            disabled={loading}
+                        >
+                            <i className="bi bi-search me-1" />
+                            {loading ? 'Loading…' : 'Load cards'}
+                        </button>
                     </div>
                 </div>
             }

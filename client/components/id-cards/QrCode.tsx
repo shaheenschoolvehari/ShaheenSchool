@@ -7,6 +7,16 @@ export function QrCode({ value, sizeMm }: { value: string; sizeMm: number }) {
     const matrix = useMemo(() => encodeQrMatrix(value || 'ID'), [value]);
     const n = matrix.length;
     const dim = Math.max(8, sizeMm);
+    const path = useMemo(() => {
+        const parts: string[] = [];
+        for (let y = 0; y < n; y++) {
+            for (let x = 0; x < n; x++) {
+                if (matrix[y][x]) parts.push(`M${x} ${y}h1v1h-1z`);
+            }
+        }
+        return parts.join('');
+    }, [matrix, n]);
+
     return (
         <svg
             className="idc-qr"
@@ -17,9 +27,7 @@ export function QrCode({ value, sizeMm }: { value: string; sizeMm: number }) {
             aria-label="QR code"
         >
             <rect width={n} height={n} fill="#fff" />
-            {matrix.map((row, y) =>
-                row.map((on, x) => (on ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill="#111" /> : null))
-            )}
+            <path d={path} fill="#111" />
         </svg>
     );
 }
