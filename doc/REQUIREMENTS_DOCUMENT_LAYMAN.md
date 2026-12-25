@@ -261,6 +261,28 @@ System ko:
 
 ---
 
+## 11A) Planning Module Requirements
+
+School papers aur class timetable ke liye naya Planning module (`/planning`):
+
+### Papers
+- Word / Google Docs jesa rich text editor (fonts, sizes, colors, highlight, alignment, lists, tables, images, links, superscript/subscript, A4/Letter, portrait/landscape)
+- `.doc` / `.docx` import aur Word / PDF export
+- default templates (class test, mid-term, notice, worksheet) insert kiye ja saken
+- approval chain: Coordinator → Vice Principal → Principal → Admin
+- reject hone par author ko notification jaye with required changes
+- approved + published papers hi print queue me aayen
+
+### Timetable
+- highly customizable periods, break times aur working days
+- same teacher ke overlapping lectures par clash alert (class-across)
+- publish tab clash resolve kiye baghair block
+- class-wise Excel, CSV, Word aur PDF/print
+
+Pages: Overview, Test Papers, Approvals, Print Papers, Templates, Timetable Builder, Timetable View, Print Timetable.
+
+---
+
 ## 12) HRM Module Requirements
 
 System ko:

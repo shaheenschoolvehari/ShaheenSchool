@@ -1,0 +1,107 @@
+.pln-page { color: #233D4D; }
+.pln-hero {
+    background: linear-gradient(135deg, #1a4a4d 0%, #215E61 58%, #2a7a7e 100%);
+    color: #fff; border-radius: 18px; padding: 22px 24px; margin-bottom: 18px;
+    box-shadow: 0 12px 28px rgba(33, 94, 97, 0.18);
+}
+.pln-hero h1 { font-size: 1.45rem; font-weight: 800; margin: 0 0 4px; letter-spacing: -0.02em; }
+.pln-hero p { margin: 0; opacity: .88; font-size: 13px; }
+.pln-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.pln-tab {
+    color: #fff; text-decoration: none; font-size: 12px; font-weight: 700;
+    padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.12);
+    border: 1px solid rgba(255,255,255,.16);
+}
+.pln-tab:hover { background: rgba(255,255,255,.22); color: #fff; }
+.pln-tab.active { background: #FE7F2D; border-color: #FE7F2D; color: #fff; }
+.pln-card {
+    background: #fff; border: 1px solid #e6ecec; border-radius: 16px;
+    box-shadow: 0 8px 24px rgba(35, 61, 77, 0.06); padding: 16px 18px;
+}
+.pln-chip {
+    display: inline-flex; align-items: center; gap: 6px; border-radius: 999px;
+    padding: 3px 10px; font-size: 11px; font-weight: 700;
+}
+.pln-btn-teal { background: #215E61; color: #fff; border: none; }
+.pln-btn-teal:hover { background: #1a4a4d; color: #fff; }
+.pln-btn-orange { background: #FE7F2D; color: #fff; border: none; }
+.pln-btn-orange:hover { background: #e56e1f; color: #fff; }
+
+/* Word-like editor */
+.pln-editor-shell { background: #e8eceb; min-height: calc(100vh - 120px); border-radius: 16px; overflow: hidden; border: 1px solid #d9e4e4; }
+.pln-ribbon { background: #fff; border-bottom: 1px solid #e2e8f0; }
+.pln-ribbon-tabs { display: flex; gap: 2px; padding: 0 12px; background: #f4f7f6; border-bottom: 1px solid #e6ecec; }
+.pln-ribbon-tab {
+    border: 0; background: transparent; padding: 9px 14px; font-size: 13px; font-weight: 700;
+    color: #64748b; cursor: pointer; border-bottom: 2px solid transparent;
+}
+.pln-ribbon-tab.on { color: #215E61; border-bottom-color: #215E61; background: #fff; }
+.pln-ribbon-body { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; align-items: center; }
+.pln-rgroup { display: flex; gap: 4px; align-items: center; padding-right: 10px; margin-right: 6px; border-right: 1px solid #e6ecec; }
+.pln-rgroup:last-child { border-right: 0; }
+.pln-rib-btn {
+    width: 32px; height: 32px; border: 1px solid transparent; background: #fff; border-radius: 6px;
+    color: #233D4D; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.pln-rib-btn:hover { background: #f1f5f4; border-color: #d9e4e4; }
+.pln-rib-btn.on { background: rgba(33,94,97,.12); color: #215E61; border-color: rgba(33,94,97,.25); }
+.pln-ribbon select, .pln-ribbon input[type="color"] {
+    height: 32px; border: 1px solid #d9e4e4; border-radius: 6px; font-size: 12px; padding: 0 6px; background: #fff;
+}
+.pln-canvas-wrap { padding: 18px 12px 40px; overflow: auto; }
+.pln-page-sheet {
+    width: 210mm; min-height: 297mm; margin: 0 auto; background: #fff;
+    box-shadow: 0 12px 40px rgba(15,23,42,.16); padding: 18mm 18mm;
+    color: #111; font-family: Calibri, 'Segoe UI', Arial, sans-serif; font-size: 12pt; line-height: 1.5;
+}
+.pln-page-sheet.letter { width: 216mm; min-height: 279mm; }
+.pln-page-sheet.landscape { width: 297mm; min-height: 210mm; }
+.pln-editor .ProseMirror { outline: none; min-height: 240mm; }
+.pln-editor .ProseMirror h1 { font-size: 20pt; font-weight: 800; }
+.pln-editor .ProseMirror h2 { font-size: 16pt; font-weight: 800; }
+.pln-editor .ProseMirror h3 { font-size: 13pt; font-weight: 700; }
+.pln-editor .ProseMirror table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+.pln-editor .ProseMirror td, .pln-editor .ProseMirror th { border: 1px solid #334155; padding: 6px 8px; min-width: 40px; }
+.pln-editor .ProseMirror th { background: #f1f5f4; }
+.pln-editor .ProseMirror img { max-width: 100%; height: auto; }
+.pln-meta-bar { background: #fff; border-bottom: 1px solid #e6ecec; padding: 10px 12px; display: grid; grid-template-columns: 2fr repeat(5, 1fr); gap: 8px; }
+@media (max-width: 1100px) { .pln-meta-bar { grid-template-columns: 1fr 1fr; } .pln-page-sheet { width: 100%; min-height: 70vh; } }
+
+/* Timetable grid */
+.pln-tt { width: 100%; border-collapse: separate; border-spacing: 0; background: #fff; }
+.pln-tt th, .pln-tt td { border: 1px solid #d9e4e4; padding: 0; vertical-align: stretch; }
+.pln-tt th { background: #215E61; color: #fff; font-size: 12px; font-weight: 700; padding: 8px; text-align: center; }
+.pln-tt .time-col { width: 92px; background: #f8fafc; font-size: 11px; font-weight: 700; color: #215E61; padding: 6px; text-align: center; }
+.pln-slot {
+    min-height: 58px; padding: 6px; cursor: pointer; font-size: 11px; position: relative;
+}
+.pln-slot:hover { background: #f0f7f6; }
+.pln-slot.filled { background: rgba(33,94,97,.08); }
+.pln-slot.clash { background: #fef2f2; box-shadow: inset 0 0 0 2px #dc2626; }
+.pln-slot.break { background: repeating-linear-gradient(135deg,#fff7ed,#fff7ed 8px,#ffedd5 8px,#ffedd5 16px); cursor: default; color: #9a3412; font-weight: 700; text-align: center; }
+.pln-slot .sub { font-weight: 800; color: #215E61; }
+.pln-slot .tname { color: #64748b; }
+.pln-clash-banner {
+    background: #fef2f2; border: 1px solid #fecaca; color: #991b1b;
+    border-radius: 12px; padding: 10px 14px; font-size: 13px; margin-bottom: 12px;
+}
+.pln-modal-back {
+    position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 80;
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.pln-modal {
+    background: #fff; border-radius: 16px; width: 100%; max-width: 480px;
+    box-shadow: 0 24px 60px rgba(15,23,42,.28); padding: 18px 20px;
+}
+.pln-period-row { display: grid; grid-template-columns: 1.2fr 90px 90px 90px 36px; gap: 6px; align-items: center; margin-bottom: 6px; }
+@media (max-width: 700px) { .pln-period-row { grid-template-columns: 1fr 1fr; } }
+
+@media print {
+    .pln-no-print { display: none !important; }
+    .pln-hero, .pln-ribbon, .pln-meta-bar { display: none !important; }
+    .pln-page-sheet, .pln-print-paper { box-shadow: none !important; margin: 0; width: auto; }
+    * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    @page { size: A4; margin: 12mm; }
+    .pln-tt { page-break-inside: avoid; }
+    .pln-card { box-shadow: none !important; border: 0; }
+}

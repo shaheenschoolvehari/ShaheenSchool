@@ -680,6 +680,142 @@ async function runEssentialMigrations() {
             ON CONFLICT (role_id, module_name) DO NOTHING;
         `);
 
+        console.log("   → Checking Planning (papers & timetable) tables...");
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS planning_templates (
+                template_id SERIAL PRIMARY KEY,
+                name VARCHAR(160) NOT NULL,
+                category VARCHAR(40) NOT NULL DEFAULT 'test',
+                description TEXT,
+                content_html TEXT NOT NULL DEFAULT '',
+                is_default BOOLEAN DEFAULT FALSE,
+                created_by INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS planning_documents (
+                document_id SERIAL PRIMARY KEY,
+                title VARCHAR(240) NOT NULL,
+                paper_type VARCHAR(40) NOT NULL DEFAULT 'test',
+                academic_year_id INTEGER REFERENCES academic_years(id) ON DELETE SET NULL,
+                class_id INTEGER REFERENCES classes(class_id) ON DELETE SET NULL,
+                section_id INTEGER REFERENCES sections(section_id) ON DELETE SET NULL,
+                subject_id INTEGER REFERENCES subjects(subject_id) ON DELETE SET NULL,
+                template_id INTEGER REFERENCES planning_templates(template_id) ON DELETE SET NULL,
+                total_marks NUMERIC(8,1),
+                duration_minutes INTEGER,
+                content_html TEXT NOT NULL DEFAULT '',
+                status VARCHAR(20) NOT NULL DEFAULT 'draft',
+                current_step VARCHAR(30),
+                reject_reason TEXT,
+                created_by INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+                submitted_at TIMESTAMP,
+                published_at TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS planning_document_reviews (
+                review_id SERIAL PRIMARY KEY,
+                document_id INTEGER NOT NULL REFERENCES planning_documents(document_id) ON DELETE CASCADE,
+                action VARCHAR(20) NOT NULL,
+                step VARCHAR(30),
+                comment TEXT,
+                actor_id INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS planning_timetables (
+                timetable_id SERIAL PRIMARY KEY,
+                name VARCHAR(160) NOT NULL,
+                academic_year_id INTEGER REFERENCES academic_years(id) ON DELETE SET NULL,
+                class_id INTEGER REFERENCES classes(class_id) ON DELETE SET NULL,
+                section_id INTEGER REFERENCES sections(section_id) ON DELETE SET NULL,
+                days JSONB NOT NULL DEFAULT '["Mon","Tue","Wed","Thu","Fri","Sat"]'::jsonb,
+                periods JSONB NOT NULL DEFAULT '[]'::jsonb,
+                slots JSONB NOT NULL DEFAULT '[]'::jsonb,
+                status VARCHAR(20) NOT NULL DEFAULT 'draft',
+                created_by INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_planning_docs_status ON planning_documents(status, current_step);
+            CREATE INDEX IF NOT EXISTS idx_planning_docs_class ON planning_documents(class_id, section_id);
+            CREATE INDEX IF NOT EXISTS idx_planning_tt_class ON planning_timetables(class_id, section_id, academic_year_id);
+
+            INSERT INTO planning_templates (name, category, description, content_html, is_default)
+            SELECT 'Class Test Paper', 'test', 'Standard class test with header, instructions and answer lines',
+                   '<h1 style="text-align:center">CLASS TEST</h1><p style="text-align:center"><strong>Subject:</strong> ____________ &nbsp; <strong>Class:</strong> ____________ &nbsp; <strong>Time:</strong> 40 min &nbsp; <strong>Marks:</strong> 20</p><hr/><p><strong>Name:</strong> ______________________ &nbsp; <strong>Roll No:</strong> ________</p><p><em>Instructions: Attempt all questions. Write neatly.</em></p><h3>Q1. (5 marks)</h3><p>____________________________________________________________</p><p>____________________________________________________________</p><h3>Q2. (5 marks)</h3><p>____________________________________________________________</p><h3>Q3. (10 marks)</h3><p>____________________________________________________________</p>',
+                   TRUE
+            WHERE NOT EXISTS (SELECT 1 FROM planning_templates WHERE name = 'Class Test Paper');
+
+            INSERT INTO planning_templates (name, category, description, content_html, is_default)
+            SELECT 'Mid-Term Examination', 'exam', 'Formal mid-term exam paper layout',
+                   '<h1 style="text-align:center">MID-TERM EXAMINATION</h1><p style="text-align:center">Academic Year ____________</p><p style="text-align:center"><strong>Subject:</strong> ____________ &nbsp; <strong>Class / Section:</strong> ____________</p><p style="text-align:center"><strong>Time allowed:</strong> 2 hours &nbsp; <strong>Total marks:</strong> 50</p><hr/><p><strong>Student name:</strong> ________________ &nbsp; <strong>Admission no:</strong> ________</p><p><strong>Instructions</strong></p><ol><li>Attempt all questions.</li><li>Marks are indicated against each question.</li><li>Mobile phones are not allowed.</li></ol><h3>Section A — Short questions (20)</h3><p>1. ________________________________________________</p><p>2. ________________________________________________</p><h3>Section B — Long questions (30)</h3><p>3. ________________________________________________</p>',
+                   TRUE
+            WHERE NOT EXISTS (SELECT 1 FROM planning_templates WHERE name = 'Mid-Term Examination');
+
+            INSERT INTO planning_templates (name, category, description, content_html, is_default)
+            SELECT 'School Notice', 'notice', 'Circular / notice for staff or students',
+                   '<h1 style="text-align:center">SCHOOL NOTICE</h1><p style="text-align:center">Date: ____________ &nbsp; Notice No: ____________</p><hr/><p>It is hereby notified that:</p><p>________________________________________________________________</p><p>________________________________________________________________</p><p>&nbsp;</p><p>All concerned are requested to note and comply.</p><p>&nbsp;</p><p style="text-align:right">_________________________<br/>Principal / Coordinator</p>',
+                   TRUE
+            WHERE NOT EXISTS (SELECT 1 FROM planning_templates WHERE name = 'School Notice');
+
+            INSERT INTO planning_templates (name, category, description, content_html, is_default)
+            SELECT 'Worksheet', 'worksheet', 'Practice worksheet with exercises',
+                   '<h1 style="text-align:center">WORKSHEET</h1><p style="text-align:center"><strong>Subject:</strong> ____________ &nbsp; <strong>Topic:</strong> ____________ &nbsp; <strong>Class:</strong> ____________</p><hr/><p><strong>Name:</strong> ________________ &nbsp; <strong>Date:</strong> ________</p><h3>Fill in the blanks</h3><p>1. ____________________</p><p>2. ____________________</p><h3>Short answers</h3><p>3. ____________________</p><h3>Activity</h3><p>4. ____________________</p>',
+                   TRUE
+            WHERE NOT EXISTS (SELECT 1 FROM planning_templates WHERE name = 'Worksheet');
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT id, 'planning.papers', TRUE, TRUE, TRUE
+            FROM app_roles
+            WHERE LOWER(COALESCE(dashboard_access, '')) <> 'student'
+              AND LOWER(role_name) NOT LIKE '%student%'
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT id, 'planning.templates', TRUE, TRUE, TRUE
+            FROM app_roles
+            WHERE role_level >= 75 OR LOWER(role_name) LIKE '%admin%' OR LOWER(role_name) LIKE '%principal%' OR LOWER(role_name) LIKE '%coordinator%'
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT id, 'planning.approvals', TRUE, TRUE, FALSE
+            FROM app_roles
+            WHERE role_level >= 75 OR LOWER(role_name) LIKE '%admin%' OR LOWER(role_name) LIKE '%principal%' OR LOWER(role_name) LIKE '%coordinator%'
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT id, 'planning.print', TRUE, TRUE, FALSE
+            FROM app_roles
+            WHERE LOWER(COALESCE(dashboard_access, '')) <> 'student'
+              AND LOWER(role_name) NOT LIKE '%student%'
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT id, 'planning.timetable', TRUE, TRUE, TRUE
+            FROM app_roles
+            WHERE role_level >= 75 OR LOWER(role_name) LIKE '%admin%' OR LOWER(role_name) LIKE '%principal%' OR LOWER(role_name) LIKE '%coordinator%'
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT id, 'planning.timetable-view', TRUE, FALSE, FALSE
+            FROM app_roles
+            WHERE LOWER(COALESCE(dashboard_access, '')) <> 'student'
+              AND LOWER(role_name) NOT LIKE '%student%'
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT id, 'planning.timetable-print', TRUE, TRUE, FALSE
+            FROM app_roles
+            WHERE LOWER(COALESCE(dashboard_access, '')) <> 'student'
+              AND LOWER(role_name) NOT LIKE '%student%'
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+        `);
+
         const { syncAllSequences } = require('./utils/sequenceSync');
         await syncAllSequences(client);
 

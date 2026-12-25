@@ -60,6 +60,10 @@ const EXPECTED_TABLES = [
     { name: 'announcement_targets', critical: true, desc: 'Announcement audience (roles, depts, classes, people)' },
     { name: 'announcement_reads', critical: false, desc: 'Popup dismiss / seen tracking per user' },
     { name: 'announcement_deliveries', critical: false, desc: 'Notification fan-out log for announcements' },
+    { name: 'planning_templates', critical: false, desc: 'Default templates for test papers and school documents' },
+    { name: 'planning_documents', critical: false, desc: 'Test papers and school documents with approval workflow' },
+    { name: 'planning_document_reviews', critical: false, desc: 'Approval / rejection history for planning documents' },
+    { name: 'planning_timetables', critical: false, desc: 'Class timetables with periods, breaks and clash-safe slots' },
 ];
 
 // Critical columns to verify on key tables
@@ -98,6 +102,10 @@ const CRITICAL_COLUMNS = {
     announcements: ['announcement_id', 'title', 'body', 'priority', 'status', 'starts_at', 'ends_at', 'scheduled_at', 'created_by'],
     announcement_targets: ['target_id', 'announcement_id', 'target_type'],
     announcement_reads: ['id', 'announcement_id', 'user_id', 'popup_dismissed'],
+    planning_templates: ['template_id', 'name', 'category', 'content_html'],
+    planning_documents: ['document_id', 'title', 'status', 'current_step', 'content_html', 'created_by'],
+    planning_document_reviews: ['review_id', 'document_id', 'action', 'actor_id'],
+    planning_timetables: ['timetable_id', 'name', 'class_id', 'periods', 'slots', 'status'],
 };
 
 async function runFullCheck() {

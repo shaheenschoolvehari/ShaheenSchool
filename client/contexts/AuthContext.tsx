@@ -144,7 +144,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (roleLevel >= 90) return true;
 
         // 2. Supervisor (role_level >= 65): Access to academic & operational modules
-        const supervisorModules = ['attendance', 'academic', 'exams', 'marks', 'result', 'exam_fees', 'fees', 'classes', 'sections', 'dashboard', 'announcements'];
+        const supervisorModules = ['attendance', 'academic', 'exams', 'marks', 'result', 'exam_fees', 'fees', 'classes', 'sections', 'dashboard', 'announcements', 'planning'];
         const isModuleAllowed = supervisorModules.some(m => 
             moduleLower === m || moduleLower.startsWith(m + '.')
         );
