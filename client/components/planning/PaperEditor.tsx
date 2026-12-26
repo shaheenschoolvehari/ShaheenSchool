@@ -923,7 +923,7 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
                                 ))}
                             </section>
                         )}
-                        <div className="pln-ck-credit">Powered by CKEditor</div>
+                        {/* <div className="pln-ck-credit">Powered by CKEditor</div> */}
                     </aside>
                 )}
             </div>
