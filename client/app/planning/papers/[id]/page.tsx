@@ -13,7 +13,7 @@ export default function EditPaperPage() {
     const params = useParams();
     const id = String(params?.id || '');
     return (
-        <div className="pln-page container-fluid py-3">
+        <div className="pln-doc-page">
             {id && <PaperEditor documentId={id} />}
         </div>
     );

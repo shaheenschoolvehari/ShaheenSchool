@@ -13,7 +13,7 @@ const PaperEditor = dynamic(() => import('@/components/planning/PaperEditor').th
 function NewPaperInner() {
     const templateId = useSearchParams()?.get('template') || undefined;
     return (
-        <div className="pln-page container-fluid py-3">
+        <div className="pln-doc-page">
             <PaperEditor templateId={templateId} />
         </div>
     );

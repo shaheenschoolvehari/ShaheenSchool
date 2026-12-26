@@ -188,21 +188,16 @@ function editorConfig(userId?: number | string) {
             WordCount,
         ],
         toolbar: {
-            shouldNotGroupWhenFull: true,
+            shouldNotGroupWhenFull: false,
             items: [
                 'undo', 'redo', '|',
-                'heading', '|',
-                'fontFamily', 'fontSize', '|',
-                'bold', 'italic', 'underline', 'strikethrough', 'subscript', 'superscript', 'code', '|',
+                'heading', 'fontFamily', 'fontSize', '|',
+                'bold', 'italic', 'underline', 'strikethrough', '|',
                 'fontColor', 'fontBackgroundColor', 'highlight', '|',
-                'removeFormat', '|',
                 'alignment', '|',
-                'bulletedList', 'numberedList', 'todoList', '|',
-                'outdent', 'indent', '|',
-                'link', 'insertImage', 'insertTable', 'mediaEmbed', 'specialCharacters',
-                'horizontalLine', 'pageBreak', 'blockQuote', 'codeBlock', '|',
-                'findAndReplace', 'selectAll', 'showBlocks', 'sourceEditing', '|',
-                'accessibilityHelp',
+                'bulletedList', 'numberedList', 'outdent', 'indent', '|',
+                'link', 'insertImage', 'insertTable', '|',
+                'findAndReplace', 'removeFormat',
             ],
         },
         menuBar: { isVisible: true },
@@ -291,7 +286,17 @@ function editorConfig(userId?: number | string) {
             allow: [{ name: /.*/, attributes: true, classes: true, styles: true }],
         },
         placeholder: 'Start typing, paste from Word, or import a .docx file…',
+        ui: { viewportOffset: { top: 132, bottom: 0 } },
     };
+}
+
+function DocField({ label, children }: { label: string; children: React.ReactNode }) {
+    return (
+        <label className="pln-doc-field">
+            <span>{label}</span>
+            {children}
+        </label>
+    );
 }
 
 export function PaperEditor({ documentId, templateId }: { documentId?: string; templateId?: string }) {
@@ -302,7 +307,8 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
     const toolbarRef = useRef<HTMLDivElement>(null);
     const menuBarRef = useRef<HTMLDivElement>(null);
     const fileDoc = useRef<HTMLInputElement>(null);
-    const [tab, setTab] = useState<'file' | 'layout'>('file');
+    const [detailsOpen, setDetailsOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth > 1100));
+    const [fileMenu, setFileMenu] = useState(false);
     const [meta, setMeta] = useState<any>({ classes: [], sections: [], subjects: [], years: [], templates: [] });
     const [saving, setSaving] = useState(false);
     const [words, setWords] = useState(0);
@@ -312,7 +318,7 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
         academic_year_id: '', total_marks: '', duration_minutes: '', template_id: '', status: 'draft', content_html: '',
     });
     const [page, setPage] = useState({ size: 'a4', orient: 'portrait', margin: 18, columns: 1, bg: '#ffffff', showRuler: true, zoom: 100 });
-    const [chrome, setChrome] = useState({ header: '', footer: '', pageNumbers: true });
+    const [chrome, setChrome] = useState({ header: '', footer: '', pageNumbers: false });
     const [comment, setComment] = useState('');
 
     const config = useMemo(() => editorConfig(user?.id), [user?.id]);
@@ -485,206 +491,233 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
         return true;
     });
     const pad = `${page.margin}mm`;
+    const className = (meta.classes || []).find((c: any) => String(c.class_id) === String(paper.class_id))?.class_name;
+    const sectionName = sections.find((s: any) => String(s.section_id) === String(paper.section_id))?.section_name;
+    const subjectName = subjects.find((s: any) => String(s.subject_id) === String(paper.subject_id))?.subject_name;
+    const contextBits = [className, sectionName, subjectName].filter(Boolean);
 
     return (
-        <div className="pln-editor-shell">
-            <div className="pln-meta-bar pln-no-print">
-                <input className="form-control form-control-sm" value={paper.title} disabled={locked}
-                    onChange={e => setPaper({ ...paper, title: e.target.value })} placeholder="Paper title" />
-                <select className="form-select form-select-sm" value={paper.paper_type} disabled={locked}
-                    onChange={e => setPaper({ ...paper, paper_type: e.target.value })}>
-                    <option value="test">Class test</option>
-                    <option value="exam">Exam</option>
-                    <option value="worksheet">Worksheet</option>
-                    <option value="notice">Notice</option>
-                    <option value="circular">Circular</option>
-                    <option value="other">Other</option>
-                </select>
-                <select className="form-select form-select-sm" value={paper.class_id} disabled={locked}
-                    onChange={e => setPaper({ ...paper, class_id: e.target.value, section_id: '', subject_id: '' })}>
-                    <option value="">Class</option>
-                    {(meta.classes || []).map((c: any) => <option key={c.class_id} value={c.class_id}>{c.class_name}</option>)}
-                </select>
-                <select className="form-select form-select-sm" value={paper.section_id} disabled={locked}
-                    onChange={e => setPaper({ ...paper, section_id: e.target.value, subject_id: '' })}>
-                    <option value="">Section</option>
-                    {sections.map((s: any) => <option key={s.section_id} value={s.section_id}>{s.section_name}</option>)}
-                </select>
-                <select className="form-select form-select-sm" value={paper.subject_id} disabled={locked}
-                    onChange={e => setPaper({ ...paper, subject_id: e.target.value })}>
-                    <option value="">{paper.section_id ? 'Subject' : 'Pick section first'}</option>
-                    {subjects.map((s: any) => <option key={s.subject_id} value={s.subject_id}>{s.subject_name}</option>)}
-                </select>
-                <div className="d-flex align-items-center gap-2">
+        <div className="pln-doc" onClick={() => fileMenu && setFileMenu(false)}>
+            <header className="pln-doc-chrome pln-no-print">
+                <div className="pln-doc-titlebar">
+                    <button type="button" className="pln-doc-iconbtn" title="Back to papers" onClick={() => router.push('/planning/papers')}>
+                        <i className="bi bi-arrow-left" />
+                    </button>
+                    <input
+                        className="pln-doc-title"
+                        value={paper.title}
+                        disabled={locked}
+                        onChange={e => setPaper({ ...paper, title: e.target.value })}
+                        placeholder="Untitled paper"
+                    />
                     <span className="pln-chip" style={{ background: st.bg, color: st.color }}>{st.label}</span>
-                    {paper.current_step && <span className="small text-muted">with {paper.step_label}</span>}
-                </div>
-            </div>
-
-            {paper.status === 'rejected' && paper.reject_reason && (
-                <div className="alert alert-danger py-2 mb-0 rounded-0">Changes needed: {paper.reject_reason}</div>
-            )}
-
-            <div className="pln-ribbon pln-no-print">
-                <div className="pln-ribbon-tabs">
-                    {(['file', 'layout'] as const).map(t => (
-                        <button key={t} type="button" className={`pln-ribbon-tab ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
-                            {t[0].toUpperCase() + t.slice(1)}
-                        </button>
-                    ))}
-                    <div className="ms-auto d-flex align-items-center gap-2 pe-2 py-1">
-                        <span className="small text-muted">{words} words · {chars} chars</span>
-                        <select value={page.zoom} onChange={e => setPage({ ...page, zoom: Number(e.target.value) })} title="Zoom">
-                            {[50, 75, 90, 100, 125, 150, 200].map(z => <option key={z} value={z}>{z}%</option>)}
+                    {paper.current_step && <span className="pln-doc-muted">with {paper.step_label}</span>}
+                    {contextBits.length > 0 && <span className="pln-doc-context">{contextBits.join(' · ')}</span>}
+                    <div className="pln-doc-titlebar-actions">
+                        <span className="pln-doc-muted">{words.toLocaleString()} words</span>
+                        <select className="pln-doc-zoom" value={page.zoom} onChange={e => setPage({ ...page, zoom: Number(e.target.value) })} title="Zoom">
+                            {[50, 75, 90, 100, 125, 150].map(z => <option key={z} value={z}>{z}%</option>)}
                         </select>
-                        <button type="button" className="btn btn-sm btn-outline-secondary" disabled={saving || locked} onClick={() => save()}>
+                        <div className="pln-doc-filewrap">
+                            <button type="button" className="pln-doc-ghost" onClick={e => { e.stopPropagation(); setFileMenu(v => !v); }}>
+                                <i className="bi bi-folder2-open" /> File
+                            </button>
+                            {fileMenu && (
+                                <div className="pln-doc-menu" onClick={e => e.stopPropagation()}>
+                                    <button type="button" onClick={() => { fileDoc.current?.click(); setFileMenu(false); }}>
+                                        <i className="bi bi-upload" /> Import Word
+                                    </button>
+                                    <button type="button" onClick={() => { exportHtmlAsDoc(html(), paper.title); setFileMenu(false); }}>
+                                        <i className="bi bi-file-earmark-word" /> Download Word
+                                    </button>
+                                    <button type="button" onClick={() => { window.print(); setFileMenu(false); }}>
+                                        <i className="bi bi-printer" /> Print / PDF
+                                    </button>
+                                    <button type="button" onClick={() => { exportHtmlFile(); setFileMenu(false); }}>
+                                        <i className="bi bi-filetype-html" /> Download HTML
+                                    </button>
+                                    <button type="button" onClick={() => { exportTxt(); setFileMenu(false); }}>
+                                        <i className="bi bi-file-text" /> Download text
+                                    </button>
+                                </div>
+                            )}
+                            <input ref={fileDoc} type="file" hidden accept=".doc,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={e => e.target.files?.[0] && importDocx(e.target.files[0])} />
+                        </div>
+                        <button type="button" className={`pln-doc-ghost ${detailsOpen ? 'on' : ''}`} onClick={e => { e.stopPropagation(); setDetailsOpen(v => !v); }}>
+                            <i className="bi bi-sliders" /> Details
+                        </button>
+                        <button type="button" className="pln-doc-save" disabled={saving || locked} onClick={() => save()}>
                             {saving ? 'Saving...' : 'Save'}
                         </button>
                         {['draft', 'rejected'].includes(paper.status) && (
-                            <button type="button" className="btn btn-sm pln-btn-orange" onClick={submit}>Send for approval</button>
+                            <button type="button" className="pln-doc-send" onClick={submit}>Send for approval</button>
                         )}
                     </div>
                 </div>
-                <div className="pln-ribbon-body">
-                    {tab === 'file' && (
-                        <>
-                            <div className="pln-rgroup">
-                                <label className="btn btn-sm btn-outline-secondary mb-0">
-                                    <i className="bi bi-upload me-1" /> Import Word
-                                    <input ref={fileDoc} type="file" hidden accept=".doc,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={e => e.target.files?.[0] && importDocx(e.target.files[0])} />
-                                </label>
-                                <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => exportHtmlAsDoc(html(), paper.title)}>Word</button>
-                                <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => window.print()}>PDF / Print</button>
-                                <button type="button" className="btn btn-sm btn-outline-secondary" onClick={exportHtmlFile}>HTML</button>
-                                <button type="button" className="btn btn-sm btn-outline-secondary" onClick={exportTxt}>Plain text</button>
-                                <span className="pln-rgroup-label">File</span>
+                <div className="pln-doc-editorbar">
+                    <div ref={menuBarRef} className="pln-ck-menubar" />
+                    <div ref={toolbarRef} className="pln-ck-toolbar" />
+                </div>
+            </header>
+
+            {paper.status === 'rejected' && paper.reject_reason && (
+                <div className="pln-doc-banner pln-no-print">Changes needed: {paper.reject_reason}</div>
+            )}
+
+            <div className="pln-doc-workspace">
+                {detailsOpen && <div className="pln-doc-aside-scrim pln-no-print" onClick={() => setDetailsOpen(false)} />}
+                <div className="pln-doc-canvas">
+                    <div style={{ transform: `scale(${page.zoom / 100})`, transformOrigin: 'top center', paddingBottom: page.zoom > 100 ? `${(page.zoom - 100) * 4}px` : 24 }}>
+                        <div
+                            className={`pln-page-sheet pln-print-paper ${page.size} ${page.orient === 'landscape' ? 'landscape' : ''} ${page.columns > 1 ? `pln-cols-${page.columns}` : ''}`}
+                            style={{ padding: pad, background: page.bg }}
+                        >
+                            {(chrome.header || chrome.pageNumbers) && (
+                                <div className="pln-page-header" contentEditable={!locked} suppressContentEditableWarning
+                                    onBlur={e => setChrome({ ...chrome, header: e.currentTarget.innerText })}>
+                                    {chrome.header || ' '}
+                                </div>
+                            )}
+                            <div className="pln-ck-page">
+                                <CKEditor
+                                    editor={DecoupledEditor as any}
+                                    config={config as any}
+                                    disabled={locked}
+                                    onReady={onReady as any}
+                                    onAfterDestroy={() => {
+                                        toolbarRef.current?.replaceChildren();
+                                        menuBarRef.current?.replaceChildren();
+                                    }}
+                                    onError={(_error: unknown, extras: { willEditorRestart?: boolean }) => {
+                                        if (extras?.willEditorRestart) {
+                                            toolbarRef.current?.replaceChildren();
+                                            menuBarRef.current?.replaceChildren();
+                                        }
+                                    }}
+                                />
                             </div>
-                            <div className="pln-rgroup">
-                                <select className="form-select form-select-sm" style={{ width: 200 }} value={paper.template_id}
-                                    onChange={e => {
-                                        const t = (meta.templates || []).find((x: any) => String(x.template_id) === e.target.value);
-                                        setPaper({ ...paper, template_id: e.target.value });
-                                        if (t?.content_html) applyHtml(t.content_html);
-                                    }}>
-                                    <option value="">Insert template...</option>
+                            {(chrome.footer || chrome.pageNumbers) && (
+                                <div className="pln-page-footer">
+                                    <span>{chrome.footer}</span>
+                                    {chrome.pageNumbers && <span>Page 1</span>}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+
+                {detailsOpen && (
+                    <aside className="pln-doc-aside pln-no-print">
+                        <section className="pln-doc-aside-section">
+                            <h3>Paper details</h3>
+                            <DocField label="Type">
+                                <select value={paper.paper_type} disabled={locked} onChange={e => setPaper({ ...paper, paper_type: e.target.value })}>
+                                    <option value="test">Class test</option>
+                                    <option value="exam">Exam</option>
+                                    <option value="worksheet">Worksheet</option>
+                                    <option value="notice">Notice</option>
+                                    <option value="circular">Circular</option>
+                                    <option value="other">Other</option>
+                                </select>
+                            </DocField>
+                            <DocField label="Class">
+                                <select value={paper.class_id} disabled={locked} onChange={e => setPaper({ ...paper, class_id: e.target.value, section_id: '', subject_id: '' })}>
+                                    <option value="">Select class</option>
+                                    {(meta.classes || []).map((c: any) => <option key={c.class_id} value={c.class_id}>{c.class_name}</option>)}
+                                </select>
+                            </DocField>
+                            <DocField label="Section">
+                                <select value={paper.section_id} disabled={locked} onChange={e => setPaper({ ...paper, section_id: e.target.value, subject_id: '' })}>
+                                    <option value="">Select section</option>
+                                    {sections.map((s: any) => <option key={s.section_id} value={s.section_id}>{s.section_name}</option>)}
+                                </select>
+                            </DocField>
+                            <DocField label="Subject">
+                                <select value={paper.subject_id} disabled={locked} onChange={e => setPaper({ ...paper, subject_id: e.target.value })}>
+                                    <option value="">{paper.section_id ? 'Select subject' : 'Pick section first'}</option>
+                                    {subjects.map((s: any) => <option key={s.subject_id} value={s.subject_id}>{s.subject_name}</option>)}
+                                </select>
+                            </DocField>
+                            <div className="pln-doc-field-row">
+                                <DocField label="Marks">
+                                    <input type="number" disabled={locked} value={paper.total_marks} onChange={e => setPaper({ ...paper, total_marks: e.target.value })} placeholder="100" />
+                                </DocField>
+                                <DocField label="Minutes">
+                                    <input type="number" disabled={locked} value={paper.duration_minutes} onChange={e => setPaper({ ...paper, duration_minutes: e.target.value })} placeholder="40" />
+                                </DocField>
+                            </div>
+                        </section>
+                        <section className="pln-doc-aside-section">
+                            <h3>Template</h3>
+                            <DocField label="Insert into editor">
+                                <select value={paper.template_id} disabled={locked} onChange={e => {
+                                    const t = (meta.templates || []).find((x: any) => String(x.template_id) === e.target.value);
+                                    setPaper({ ...paper, template_id: e.target.value });
+                                    if (t?.content_html) applyHtml(t.content_html);
+                                }}>
+                                    <option value="">None</option>
                                     {(meta.templates || []).map((t: any) => <option key={t.template_id} value={t.template_id}>{t.name}</option>)}
                                 </select>
-                                <span className="pln-rgroup-label">Document</span>
-                            </div>
-                        </>
-                    )}
-                    {tab === 'layout' && (
-                        <>
-                            <div className="pln-rgroup">
-                                <label className="small mb-0">Size
-                                    <select className="form-select form-select-sm" value={page.size} onChange={e => setPage({ ...page, size: e.target.value })}>
+                            </DocField>
+                        </section>
+                        <section className="pln-doc-aside-section">
+                            <h3>Page setup</h3>
+                            <div className="pln-doc-field-row">
+                                <DocField label="Size">
+                                    <select value={page.size} onChange={e => setPage({ ...page, size: e.target.value })}>
                                         <option value="a4">A4</option>
                                         <option value="letter">Letter</option>
                                         <option value="legal">Legal</option>
                                     </select>
-                                </label>
-                                <label className="small mb-0">Orientation
-                                    <select className="form-select form-select-sm" value={page.orient} onChange={e => setPage({ ...page, orient: e.target.value })}>
+                                </DocField>
+                                <DocField label="Orientation">
+                                    <select value={page.orient} onChange={e => setPage({ ...page, orient: e.target.value })}>
                                         <option value="portrait">Portrait</option>
                                         <option value="landscape">Landscape</option>
                                     </select>
-                                </label>
-                                <label className="small mb-0">Margins mm
+                                </DocField>
+                            </div>
+                            <div className="pln-doc-field-row">
+                                <DocField label="Margins mm">
                                     <input type="number" min={8} max={40} value={page.margin} onChange={e => setPage({ ...page, margin: Number(e.target.value) || 18 })} />
-                                </label>
-                                <label className="small mb-0">Columns
-                                    <select className="form-select form-select-sm" value={page.columns} onChange={e => setPage({ ...page, columns: Number(e.target.value) })}>
+                                </DocField>
+                                <DocField label="Columns">
+                                    <select value={page.columns} onChange={e => setPage({ ...page, columns: Number(e.target.value) })}>
                                         <option value={1}>One</option>
                                         <option value={2}>Two</option>
                                         <option value={3}>Three</option>
                                     </select>
-                                </label>
-                                <label className="small mb-0">Page color
-                                    <input type="color" value={page.bg} onChange={e => setPage({ ...page, bg: e.target.value })} />
-                                </label>
-                                <span className="pln-rgroup-label">Page setup</span>
+                                </DocField>
                             </div>
-                            <div className="pln-rgroup">
-                                <label className="small mb-0">Header
-                                    <input className="form-control form-control-sm" style={{ width: 160 }} value={chrome.header} onChange={e => setChrome({ ...chrome, header: e.target.value })} placeholder="Header text" />
-                                </label>
-                                <label className="small mb-0">Footer
-                                    <input className="form-control form-control-sm" style={{ width: 160 }} value={chrome.footer} onChange={e => setChrome({ ...chrome, footer: e.target.value })} placeholder="Footer text" />
-                                </label>
-                                <label className="form-check small mb-0">
-                                    <input className="form-check-input" type="checkbox" checked={chrome.pageNumbers} onChange={e => setChrome({ ...chrome, pageNumbers: e.target.checked })} /> Page numbers
-                                </label>
-                                <label className="form-check small mb-0">
-                                    <input className="form-check-input" type="checkbox" checked={page.showRuler} onChange={e => setPage({ ...page, showRuler: e.target.checked })} /> Ruler
-                                </label>
-                                <input className="form-control form-control-sm" style={{ width: 90 }} placeholder="Marks" value={paper.total_marks}
-                                    onChange={e => setPaper({ ...paper, total_marks: e.target.value })} />
-                                <input className="form-control form-control-sm" style={{ width: 110 }} placeholder="Minutes" value={paper.duration_minutes}
-                                    onChange={e => setPaper({ ...paper, duration_minutes: e.target.value })} />
-                                <span className="pln-rgroup-label">Chrome</span>
-                            </div>
-                        </>
-                    )}
-                </div>
-                <div className="pln-ck-chrome">
-                    <div ref={menuBarRef} className="pln-ck-menubar" />
-                    <div ref={toolbarRef} className="pln-ck-toolbar" />
-                </div>
-            </div>
-
-            {page.showRuler && <div className="pln-ruler pln-no-print" />}
-
-            <div className="pln-canvas-wrap">
-                <div style={{ transform: `scale(${page.zoom / 100})`, transformOrigin: 'top center', paddingBottom: page.zoom > 100 ? `${(page.zoom - 100) * 3}px` : 0 }}>
-                    <div
-                        className={`pln-page-sheet pln-print-paper ${page.size} ${page.orient === 'landscape' ? 'landscape' : ''} ${page.columns > 1 ? `pln-cols-${page.columns}` : ''}`}
-                        style={{ padding: pad, background: page.bg }}
-                    >
-                        {(chrome.header || chrome.pageNumbers) && (
-                            <div className="pln-page-header" contentEditable={!locked} suppressContentEditableWarning
-                                onBlur={e => setChrome({ ...chrome, header: e.currentTarget.innerText })}>
-                                {chrome.header || ' '}
-                            </div>
+                            <DocField label="Page color">
+                                <input type="color" value={page.bg} onChange={e => setPage({ ...page, bg: e.target.value })} />
+                            </DocField>
+                            <DocField label="Header">
+                                <input value={chrome.header} onChange={e => setChrome({ ...chrome, header: e.target.value })} placeholder="Optional header" />
+                            </DocField>
+                            <DocField label="Footer">
+                                <input value={chrome.footer} onChange={e => setChrome({ ...chrome, footer: e.target.value })} placeholder="Optional footer" />
+                            </DocField>
+                            <label className="pln-doc-check">
+                                <input type="checkbox" checked={chrome.pageNumbers} onChange={e => setChrome({ ...chrome, pageNumbers: e.target.checked })} />
+                                Show page numbers
+                            </label>
+                        </section>
+                        {Array.isArray(paper.reviews) && paper.reviews.length > 0 && (
+                            <section className="pln-doc-aside-section">
+                                <h3>Approval history</h3>
+                                {paper.reviews.map((r: any) => (
+                                    <div key={r.review_id || `${r.action}-${r.created_at}`} className="pln-doc-review">
+                                        <strong className="text-capitalize">{r.action}</strong>
+                                        {r.step ? ` · ${r.step.replace('_', ' ')}` : ''}
+                                        <div>{r.actor_name || 'Staff'}{r.comment ? ` · ${r.comment}` : ''}</div>
+                                    </div>
+                                ))}
+                            </section>
                         )}
-                        <div className="pln-ck-page">
-                            <CKEditor
-                                editor={DecoupledEditor as any}
-                                config={config as any}
-                                disabled={locked}
-                                onReady={onReady as any}
-                                onAfterDestroy={() => {
-                                    toolbarRef.current?.replaceChildren();
-                                    menuBarRef.current?.replaceChildren();
-                                }}
-                                onError={(_error: unknown, extras: { willEditorRestart?: boolean }) => {
-                                    if (extras?.willEditorRestart) {
-                                        toolbarRef.current?.replaceChildren();
-                                        menuBarRef.current?.replaceChildren();
-                                    }
-                                }}
-                            />
-                        </div>
-                        {(chrome.footer || chrome.pageNumbers) && (
-                            <div className="pln-page-footer">
-                                <span>{chrome.footer}</span>
-                                {chrome.pageNumbers && <span>Page 1</span>}
-                            </div>
-                        )}
-                    </div>
-                </div>
+                    </aside>
+                )}
             </div>
-            {Array.isArray(paper.reviews) && paper.reviews.length > 0 && (
-                <div className="pln-card m-3 pln-no-print">
-                    <div className="fw-bold mb-2">Approval history</div>
-                    {paper.reviews.map((r: any) => (
-                        <div key={r.review_id || `${r.action}-${r.created_at}`} className="small mb-1">
-                            <span className="text-capitalize fw-semibold">{r.action}</span>
-                            {r.step ? ` · ${r.step.replace('_', ' ')}` : ''} · {r.actor_name || 'Staff'}
-                            {r.comment ? ` - ${r.comment}` : ''}
-                        </div>
-                    ))}
-                </div>
-            )}
         </div>
     );
 }
