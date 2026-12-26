@@ -583,7 +583,8 @@ router.get('/students/history', async (req, res) => {
 
         // All attendance records for this class in this month
         const attendance = await pool.query(
-            `SELECT sa.student_id, sa.attendance_date, sa.status, sa.remarks
+            `SELECT sa.student_id, sa.attendance_date, sa.status, sa.remarks,
+                    sa.mark_source, sa.scanner_type, sa.latitude, sa.longitude, sa.location_label
              FROM student_attendance sa
              WHERE sa.class_id = $1
                AND EXTRACT(MONTH FROM sa.attendance_date) = $2
@@ -628,13 +629,25 @@ router.get('/students/history', async (req, res) => {
         const recordedDates = datesResult.rows.map(r => r.attendance_date.toISOString().split('T')[0]);
         const allUniqueDates = Array.from(new Set([...recordedDates, ...Object.keys(holidayDateMap)])).sort();
 
-        // Build per-student map
+        // Build per-student map (string status OR QR cell object)
+        const statusOf = (v) => (v && typeof v === 'object' ? v.status : v);
         const attMap = {};
         for (const a of attendance.rows) {
             const sid = a.student_id;
             const d = a.attendance_date.toISOString().split('T')[0];
             if (!attMap[sid]) attMap[sid] = {};
-            attMap[sid][d] = a.status;
+            if (a.mark_source === 'qr') {
+                attMap[sid][d] = {
+                    status: a.status,
+                    mark_source: 'qr',
+                    scanner_type: a.scanner_type,
+                    latitude: a.latitude,
+                    longitude: a.longitude,
+                    location_label: a.location_label
+                };
+            } else {
+                attMap[sid][d] = a.status;
+            }
         }
 
         const rows = students.rows.map(s => {
@@ -646,11 +659,12 @@ router.get('/students/history', async (req, res) => {
                 }
             }
 
-            const present = Object.values(rec).filter(v => v === 'Present').length;
-            const late = Object.values(rec).filter(v => v === 'Late').length;
-            const absent = Object.values(rec).filter(v => v === 'Absent').length;
-            const leave = Object.values(rec).filter(v => v === 'Leave').length;
-            const holiday = Object.values(rec).filter(v => v === 'Holiday').length;
+            const vals = Object.values(rec);
+            const present = vals.filter(v => statusOf(v) === 'Present').length;
+            const late = vals.filter(v => statusOf(v) === 'Late').length;
+            const absent = vals.filter(v => statusOf(v) === 'Absent').length;
+            const leave = vals.filter(v => statusOf(v) === 'Leave').length;
+            const holiday = vals.filter(v => statusOf(v) === 'Holiday').length;
             return { ...s, daily: rec, present, late, absent, leave, holiday, total_days: allUniqueDates.length };
         });
 
@@ -723,7 +737,8 @@ router.get('/students/:student_id/history', async (req, res) => {
 
         const result = await pool.query(
             `SELECT sa.attendance_id, sa.attendance_date, sa.status, sa.remarks,
-                    c.class_name
+                    c.class_name, sa.mark_source, sa.scanner_type,
+                    sa.latitude, sa.longitude, sa.location_label
              FROM student_attendance sa
              LEFT JOIN classes c ON sa.class_id = c.class_id
              WHERE sa.student_id = $1 ${whereExtra}
@@ -1275,7 +1290,10 @@ router.get('/staff/history', async (req, res) => {
         const attendance = await pool.query(
             `SELECT sa.employee_id, sa.attendance_date, sa.status,
                     sa.check_in_time, sa.check_out_time, sa.remarks,
-                    sa.in_verified, sa.out_verified, sa.is_in_late, sa.is_out_early
+                    sa.in_verified, sa.out_verified, sa.is_in_late, sa.is_out_early,
+                    sa.mark_source, sa.scanner_type,
+                    sa.in_latitude, sa.in_longitude, sa.in_location_label,
+                    sa.out_latitude, sa.out_longitude, sa.out_location_label
              FROM staff_attendance sa
              JOIN employees e ON sa.employee_id = e.employee_id
              WHERE EXTRACT(MONTH FROM sa.attendance_date) = $1
@@ -1340,7 +1358,15 @@ router.get('/staff/history', async (req, res) => {
                 out_verified: a.out_verified,
                 is_in_late: a.is_in_late,
                 is_out_early: a.is_out_early,
-                remarks: a.remarks
+                remarks: a.remarks,
+                mark_source: a.mark_source,
+                scanner_type: a.scanner_type,
+                in_location_label: a.in_location_label,
+                out_location_label: a.out_location_label,
+                in_latitude: a.in_latitude,
+                in_longitude: a.in_longitude,
+                out_latitude: a.out_latitude,
+                out_longitude: a.out_longitude
             };
         }
 
@@ -1453,7 +1479,10 @@ router.get('/staff/:employee_id/history', async (req, res) => {
         const result = await pool.query(
             `SELECT sa.attendance_id, sa.attendance_date, sa.status,
                     sa.check_in_time, sa.check_out_time, sa.remarks,
-                    sa.in_verified, sa.out_verified, sa.is_in_late, sa.is_out_early
+                    sa.in_verified, sa.out_verified, sa.is_in_late, sa.is_out_early,
+                    sa.mark_source, sa.scanner_type,
+                    sa.in_latitude, sa.in_longitude, sa.in_location_label,
+                    sa.out_latitude, sa.out_longitude, sa.out_location_label
              FROM staff_attendance sa
              WHERE sa.employee_id = $1 ${whereExtra}
              ORDER BY sa.attendance_date DESC`,
@@ -1536,7 +1565,11 @@ router.put('/settings', async (req, res) => {
             student_notify_holidays,
             student_auto_absent_enabled,
             family_notify_each_child,
-            consecutive_absent_alert_days
+            consecutive_absent_alert_days,
+            qr_auto_attendance,
+            qr_allow_gun,
+            qr_allow_camera,
+            qr_camera_facing
         } = req.body;
 
         const updateRes = await pool.query(`
@@ -1553,6 +1586,10 @@ router.put('/settings', async (req, res) => {
                 student_auto_absent_enabled = COALESCE($10::boolean, student_auto_absent_enabled),
                 family_notify_each_child = COALESCE($11::boolean, family_notify_each_child),
                 consecutive_absent_alert_days = COALESCE($12::int, consecutive_absent_alert_days),
+                qr_auto_attendance = COALESCE($13::boolean, qr_auto_attendance),
+                qr_allow_gun = COALESCE($14::boolean, qr_allow_gun),
+                qr_allow_camera = COALESCE($15::boolean, qr_allow_camera),
+                qr_camera_facing = COALESCE($16::varchar, qr_camera_facing),
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = 1
             RETURNING *;
@@ -1568,7 +1605,11 @@ router.put('/settings', async (req, res) => {
             student_notify_holidays !== undefined ? Boolean(student_notify_holidays) : null,
             student_auto_absent_enabled !== undefined ? Boolean(student_auto_absent_enabled) : null,
             family_notify_each_child !== undefined ? Boolean(family_notify_each_child) : null,
-            consecutive_absent_alert_days !== undefined ? Number(consecutive_absent_alert_days) : null
+            consecutive_absent_alert_days !== undefined ? Number(consecutive_absent_alert_days) : null,
+            qr_auto_attendance !== undefined ? Boolean(qr_auto_attendance) : null,
+            qr_allow_gun !== undefined ? Boolean(qr_allow_gun) : null,
+            qr_allow_camera !== undefined ? Boolean(qr_allow_camera) : null,
+            qr_camera_facing === 'user' || qr_camera_facing === 'environment' ? qr_camera_facing : null
         ]);
 
         res.json({ message: 'Attendance settings updated successfully', settings: updateRes.rows[0] });
@@ -1942,6 +1983,334 @@ router.get('/my-classes', async (req, res) => {
     } catch (err) {
         console.error('Error fetching my classes:', err.message);
         res.status(500).json({ error: err.message });
+    }
+});
+
+// ═══════════════════════════════════════════════
+//  QR CODE ATTENDANCE
+// ═══════════════════════════════════════════════
+
+function parseQrPayload(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    const urlMatch = s.match(/id-cards\/scan\/(student|employee)\/(\d+)/i);
+    if (urlMatch) {
+        return {
+            kind: urlMatch[1].toLowerCase() === 'employee' ? 'staff' : 'student',
+            id: Number(urlMatch[2])
+        };
+    }
+    const tagged = s.match(/^(STU|STUDENT|EMP|EMPLOYEE|STAFF)[:\-\/]?(\d+)$/i);
+    if (tagged) {
+        const prefix = tagged[1].toUpperCase();
+        return {
+            kind: prefix.startsWith('STU') ? 'student' : 'staff',
+            id: Number(tagged[2])
+        };
+    }
+    if (/^\d+$/.test(s)) return { kind: 'unknown', id: Number(s) };
+    return { kind: 'code', code: s };
+}
+
+function requireQrLocation(body) {
+    const lat = Number(body.latitude);
+    const lng = Number(body.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+        return { error: 'Location is required. Turn on GPS / location and try again. QR attendance cannot be marked without a valid location.' };
+    }
+    if (lat === 0 && lng === 0) {
+        return { error: 'Location could not be captured. Enable location on this device (or the system attached to the scanning gun) and scan again.' };
+    }
+    return {
+        latitude: lat,
+        longitude: lng,
+        accuracy: body.accuracy != null && Number.isFinite(Number(body.accuracy)) ? Number(body.accuracy) : null,
+        location_label: body.location_label ? String(body.location_label).slice(0, 400) : `${lat.toFixed(6)}, ${lng.toFixed(6)}`
+    };
+}
+
+async function loadQrPerson(client, parsed) {
+    if (!parsed) return null;
+    if (parsed.kind === 'student' || parsed.kind === 'unknown') {
+        const stu = await client.query(
+            `SELECT s.student_id, s.first_name, s.last_name, s.admission_no, s.status,
+                    s.class_id, s.section_id, s.family_id, s.father_name,
+                    c.class_name, sec.section_name
+             FROM students s
+             LEFT JOIN classes c ON s.class_id = c.class_id
+             LEFT JOIN sections sec ON s.section_id = sec.section_id
+             WHERE s.student_id = $1`,
+            [parsed.id]
+        );
+        if (stu.rows[0]) {
+            const s = stu.rows[0];
+            return {
+                kind: 'student',
+                id: s.student_id,
+                name: `${s.first_name || ''} ${s.last_name || ''}`.trim(),
+                admission_no: s.admission_no,
+                class_id: s.class_id,
+                section_id: s.section_id,
+                class_name: s.class_name,
+                section_name: s.section_name,
+                family_id: s.family_id,
+                father_name: s.father_name,
+                status: s.status
+            };
+        }
+        if (parsed.kind === 'student') return null;
+    }
+    if (parsed.kind === 'staff' || parsed.kind === 'unknown') {
+        const emp = await client.query(
+            `SELECT e.employee_id, e.first_name, e.last_name, e.designation, e.status,
+                    COALESCE(e.record_attendance, TRUE) AS record_attendance
+             FROM employees e WHERE e.employee_id = $1`,
+            [parsed.id]
+        );
+        if (emp.rows[0]) {
+            const e = emp.rows[0];
+            return {
+                kind: 'staff',
+                id: e.employee_id,
+                name: `${e.first_name || ''} ${e.last_name || ''}`.trim(),
+                designation: e.designation,
+                status: e.status,
+                record_attendance: e.record_attendance
+            };
+        }
+    }
+    if (parsed.kind === 'code' && parsed.code) {
+        const byAdm = await client.query(
+            `SELECT s.student_id, s.first_name, s.last_name, s.admission_no, s.status,
+                    s.class_id, s.section_id, s.family_id, s.father_name,
+                    c.class_name, sec.section_name
+             FROM students s
+             LEFT JOIN classes c ON s.class_id = c.class_id
+             LEFT JOIN sections sec ON s.section_id = sec.section_id
+             WHERE LOWER(s.admission_no) = LOWER($1)
+             LIMIT 1`,
+            [parsed.code]
+        );
+        if (byAdm.rows[0]) {
+            const s = byAdm.rows[0];
+            return {
+                kind: 'student',
+                id: s.student_id,
+                name: `${s.first_name || ''} ${s.last_name || ''}`.trim(),
+                admission_no: s.admission_no,
+                class_id: s.class_id,
+                section_id: s.section_id,
+                class_name: s.class_name,
+                section_name: s.section_name,
+                family_id: s.family_id,
+                father_name: s.father_name,
+                status: s.status
+            };
+        }
+    }
+    return null;
+}
+
+router.post('/qr/lookup', async (req, res) => {
+    const client = await pool.connect();
+    try {
+        const parsed = parseQrPayload(req.body?.code);
+        const person = await loadQrPerson(client, parsed);
+        if (!person) return res.status(404).json({ error: 'QR code could not be verified. Unknown student or staff ID.' });
+        if (person.status && String(person.status).toLowerCase() !== 'active') {
+            return res.status(400).json({ error: `${person.name} is not Active. Attendance cannot be marked.` });
+        }
+        res.json({ person });
+    } catch (err) {
+        console.error('QR lookup error:', err.message);
+        res.status(500).json({ error: err.message });
+    } finally {
+        client.release();
+    }
+});
+
+router.post('/qr/scan', async (req, res) => {
+    const client = await pool.connect();
+    try {
+        const loc = requireQrLocation(req.body || {});
+        if (loc.error) return res.status(400).json({ error: loc.error });
+
+        const scannerType = req.body.scanner_type === 'gun' ? 'gun' : 'camera';
+        let person = null;
+        if (req.body.kind && req.body.id) {
+            person = await loadQrPerson(client, { kind: req.body.kind, id: Number(req.body.id) });
+        } else {
+            person = await loadQrPerson(client, parseQrPayload(req.body.code));
+        }
+        if (!person) return res.status(404).json({ error: 'QR code could not be verified. Unknown student or staff ID.' });
+        if (person.status && String(person.status).toLowerCase() !== 'active') {
+            return res.status(400).json({ error: `${person.name} is not Active. Attendance cannot be marked.` });
+        }
+
+        const today = getPKTDateString();
+        const nowTime = getPKTTimeString();
+        const yearCtx = await getAcademicYearContext(client, req.body.academic_year_id);
+        const yearId = yearCtx?.id || null;
+        const markedById = parseUserId(req.body.user_id);
+
+        if (person.kind === 'student') {
+            const existing = await client.query(
+                `SELECT attendance_id, status, mark_source FROM student_attendance
+                 WHERE student_id = $1 AND attendance_date = $2`,
+                [person.id, today]
+            );
+            const alreadyQrPresent = existing.rows[0]?.mark_source === 'qr' && existing.rows[0]?.status === 'Present';
+
+            await client.query(
+                `INSERT INTO student_attendance (
+                    student_id, class_id, attendance_date, status, remarks, academic_year_id,
+                    mark_source, scanner_type, latitude, longitude, location_accuracy, location_label, marked_at
+                 ) VALUES ($1, $2, $3, 'Present', $4, $5, 'qr', $6, $7, $8, $9, $10, CURRENT_TIMESTAMP)
+                 ON CONFLICT (student_id, attendance_date)
+                 DO UPDATE SET
+                    status = 'Present',
+                    class_id = COALESCE($2, student_attendance.class_id),
+                    academic_year_id = COALESCE($5, student_attendance.academic_year_id),
+                    mark_source = 'qr',
+                    scanner_type = $6,
+                    latitude = $7,
+                    longitude = $8,
+                    location_accuracy = $9,
+                    location_label = $10,
+                    marked_at = CURRENT_TIMESTAMP`,
+                [
+                    person.id, person.class_id, today,
+                    `QR ${scannerType}`, yearId, scannerType,
+                    loc.latitude, loc.longitude, loc.accuracy, loc.location_label
+                ]
+            );
+
+            if (!alreadyQrPresent) {
+                try {
+                    const { createNotification } = require('../utils/notify');
+                    const guardianName = person.father_name ? `Mr. ${person.father_name}` : 'Respected Parent/Guardian';
+                    await createNotification({
+                        familyId: person.family_id,
+                        studentId: person.id,
+                        role: 'student',
+                        type: 'attendance',
+                        title: 'Attendance Update: Present ✓',
+                        message: `Dear ${guardianName}, your child ${person.name} ${person.class_name || ''} ${person.section_name ? `(${person.section_name})` : ''} has arrived at school and is marked Present for ${today}.`,
+                        link: `/students/profile/${person.id}`
+                    });
+                } catch (notifErr) {
+                    console.error('QR student notification error:', notifErr.message);
+                }
+            }
+
+            return res.json({
+                message: alreadyQrPresent
+                    ? `${person.name} is already marked Present today via QR.`
+                    : `${person.name} verified and marked Present.`,
+                already_marked: alreadyQrPresent,
+                session: 'Present',
+                person,
+                location_label: loc.location_label
+            });
+        }
+
+        if (!person.record_attendance) {
+            return res.status(400).json({ error: `Attendance recording is disabled for ${person.name}.` });
+        }
+
+        const setRes = await client.query('SELECT staff_in_time, staff_out_time, staff_grace_minutes FROM attendance_settings WHERE id = 1');
+        const settings = setRes.rows[0] || { staff_in_time: '08:00:00', staff_out_time: '14:00:00', staff_grace_minutes: 15 };
+
+        const existing = await client.query(
+            `SELECT * FROM staff_attendance WHERE employee_id = $1 AND attendance_date = $2`,
+            [person.id, today]
+        );
+        const row = existing.rows[0];
+        const hasIn = Boolean(row?.check_in_time);
+        const hasOut = Boolean(row?.check_out_time);
+
+        if (hasIn && hasOut) {
+            return res.json({
+                message: `${person.name} already completed IN and OUT today.`,
+                already_marked: true,
+                session: 'complete',
+                person,
+                location_label: row.out_location_label || row.in_location_label || loc.location_label
+            });
+        }
+
+        if (!hasIn) {
+            const checkInMins = timeStringToMinutes(nowTime);
+            const inLimitMins = timeStringToMinutes(settings.staff_in_time) + (settings.staff_grace_minutes || 0);
+            const isInLate = checkInMins > inLimitMins;
+            await client.query(
+                `INSERT INTO staff_attendance (
+                    employee_id, attendance_date, status, check_in_time, remarks,
+                    in_verified, is_in_late, in_marked_by, academic_year_id, updated_at,
+                    mark_source, scanner_type, in_latitude, in_longitude, in_location_label
+                 ) VALUES (
+                    $1, $2, 'Present', $3, $4,
+                    TRUE, $5, $6, $7, CURRENT_TIMESTAMP,
+                    'qr', $8, $9, $10, $11
+                 )
+                 ON CONFLICT (employee_id, attendance_date)
+                 DO UPDATE SET
+                    status = 'Present',
+                    check_in_time = COALESCE(staff_attendance.check_in_time, $3::time),
+                    in_verified = TRUE,
+                    is_in_late = COALESCE($5::boolean, staff_attendance.is_in_late),
+                    mark_source = 'qr',
+                    scanner_type = $8,
+                    in_latitude = $9,
+                    in_longitude = $10,
+                    in_location_label = $11,
+                    academic_year_id = COALESCE($7::int, staff_attendance.academic_year_id),
+                    updated_at = CURRENT_TIMESTAMP`,
+                [
+                    person.id, today, nowTime, `QR ${scannerType} IN`,
+                    isInLate, markedById, yearId, scannerType,
+                    loc.latitude, loc.longitude, loc.location_label
+                ]
+            );
+            return res.json({
+                message: `${person.name} verified — IN marked at ${nowTime.slice(0, 5)}.`,
+                already_marked: false,
+                session: 'in',
+                person,
+                location_label: loc.location_label
+            });
+        }
+
+        const checkOutMins = timeStringToMinutes(nowTime);
+        const outLimitMins = timeStringToMinutes(settings.staff_out_time);
+        const isOutEarly = checkOutMins < outLimitMins;
+        await client.query(
+            `UPDATE staff_attendance SET
+                check_out_time = $1,
+                out_verified = TRUE,
+                is_out_early = $2,
+                out_marked_by = $3,
+                mark_source = 'qr',
+                scanner_type = $4,
+                out_latitude = $5,
+                out_longitude = $6,
+                out_location_label = $7,
+                updated_at = CURRENT_TIMESTAMP
+             WHERE employee_id = $8 AND attendance_date = $9`,
+            [nowTime, isOutEarly, markedById, scannerType, loc.latitude, loc.longitude, loc.location_label, person.id, today]
+        );
+        return res.json({
+            message: `${person.name} verified — OUT marked at ${nowTime.slice(0, 5)}.`,
+            already_marked: false,
+            session: 'out',
+            person,
+            location_label: loc.location_label
+        });
+    } catch (err) {
+        console.error('QR scan error:', err.message);
+        res.status(500).json({ error: err.message });
+    } finally {
+        client.release();
     }
 });
 

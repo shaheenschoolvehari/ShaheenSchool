@@ -524,6 +524,38 @@ async function runEssentialMigrations() {
             ALTER TABLE student_attendance ADD COLUMN IF NOT EXISTS academic_year_id INTEGER REFERENCES academic_years(id) ON DELETE SET NULL;
             CREATE INDEX IF NOT EXISTS idx_student_att_academic_year ON student_attendance(academic_year_id);
             UPDATE student_attendance SET academic_year_id = (SELECT id FROM academic_years WHERE is_active = TRUE ORDER BY id DESC LIMIT 1) WHERE academic_year_id IS NULL;
+
+            ALTER TABLE attendance_settings
+                ADD COLUMN IF NOT EXISTS qr_auto_attendance BOOLEAN DEFAULT TRUE,
+                ADD COLUMN IF NOT EXISTS qr_allow_gun BOOLEAN DEFAULT TRUE,
+                ADD COLUMN IF NOT EXISTS qr_allow_camera BOOLEAN DEFAULT TRUE,
+                ADD COLUMN IF NOT EXISTS qr_camera_facing VARCHAR(20) DEFAULT 'environment';
+
+            ALTER TABLE student_attendance
+                ADD COLUMN IF NOT EXISTS mark_source VARCHAR(20) DEFAULT 'manual',
+                ADD COLUMN IF NOT EXISTS scanner_type VARCHAR(20),
+                ADD COLUMN IF NOT EXISTS latitude NUMERIC(10,7),
+                ADD COLUMN IF NOT EXISTS longitude NUMERIC(10,7),
+                ADD COLUMN IF NOT EXISTS location_accuracy NUMERIC(10,2),
+                ADD COLUMN IF NOT EXISTS location_label TEXT,
+                ADD COLUMN IF NOT EXISTS marked_at TIMESTAMP;
+
+            ALTER TABLE staff_attendance
+                ADD COLUMN IF NOT EXISTS mark_source VARCHAR(20) DEFAULT 'manual',
+                ADD COLUMN IF NOT EXISTS scanner_type VARCHAR(20),
+                ADD COLUMN IF NOT EXISTS in_latitude NUMERIC(10,7),
+                ADD COLUMN IF NOT EXISTS in_longitude NUMERIC(10,7),
+                ADD COLUMN IF NOT EXISTS in_location_label TEXT,
+                ADD COLUMN IF NOT EXISTS out_latitude NUMERIC(10,7),
+                ADD COLUMN IF NOT EXISTS out_longitude NUMERIC(10,7),
+                ADD COLUMN IF NOT EXISTS out_location_label TEXT;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT role_id, 'attendance.scan', bool_or(can_read), bool_or(can_write), bool_or(can_delete)
+            FROM role_permissions
+            WHERE module_name IN ('attendance.students', 'attendance.staff', 'attendance')
+            GROUP BY role_id
+            ON CONFLICT (role_id, module_name) DO NOTHING;
         `);
 
         // 11. Family Fee & Sibling Monthly Fee Auto-Sync Migration
@@ -610,7 +642,8 @@ async function runEssentialMigrations() {
                     VALUES
                         ($1, 'dashboard', TRUE, FALSE, FALSE),
                         ($1, 'attendance.students', TRUE, TRUE, FALSE),
-                        ($1, 'attendance.staff', TRUE, TRUE, FALSE)
+                        ($1, 'attendance.staff', TRUE, TRUE, FALSE),
+                        ($1, 'attendance.scan', TRUE, TRUE, FALSE)
                     ON CONFLICT (role_id, module_name) DO NOTHING
                 `, [attRoleId]);
             }

@@ -255,6 +255,7 @@ async function runMasterSeeder() {
                         { mod: 'dashboard', r: true, w: false, d: false },
                         { mod: 'attendance.students', r: true, w: true, d: false },
                         { mod: 'attendance.staff', r: true, w: true, d: false },
+                        { mod: 'attendance.scan', r: true, w: true, d: false },
                         { mod: 'announcements.list', r: true, w: true, d: false },
                         { mod: 'announcements.create', r: true, w: true, d: false },
                     ];
