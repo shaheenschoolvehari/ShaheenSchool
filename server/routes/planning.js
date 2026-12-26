@@ -17,7 +17,15 @@ async function ensureShareColumns() {
         `ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS share_section_id INTEGER`,
         `ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS student_visible_at TIMESTAMP`,
         `ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS student_notified_at TIMESTAMP`,
+        `ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS share_with_staff BOOLEAN DEFAULT FALSE`,
+        `ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS staff_scope VARCHAR(20)`,
+        `ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS staff_notified_at TIMESTAMP`,
         `CREATE INDEX IF NOT EXISTS idx_planning_docs_student_share ON planning_documents (status, share_with_students, student_visible_at)`,
+        `CREATE TABLE IF NOT EXISTS planning_document_staff (
+            document_id INTEGER NOT NULL REFERENCES planning_documents(document_id) ON DELETE CASCADE,
+            employee_id INTEGER NOT NULL REFERENCES employees(employee_id) ON DELETE CASCADE,
+            PRIMARY KEY (document_id, employee_id)
+        )`,
     ];
     for (const sql of alters) {
         await pool.query(sql);
@@ -134,46 +142,77 @@ function docRow(r) {
     };
 }
 
-function parseShareOptions(body, doc) {
-    const raw = body?.share_with_students;
-    const share = raw === true || raw === 'true' || raw === 1 || raw === '1';
-    if (!share) {
-        return {
-            share_with_students: false,
-            share_scope: null,
-            share_class_id: null,
-            share_section_id: null,
-            student_visible_at: null,
-        };
-    }
-    let scope = String(body.share_scope || '').toLowerCase();
-    if (!['all', 'class', 'section'].includes(scope)) {
-        if (doc.section_id) scope = 'section';
-        else if (doc.class_id) scope = 'class';
-        else scope = 'all';
-    }
-    const classId = intOrNull(body.share_class_id) || intOrNull(doc.class_id);
-    const sectionId = intOrNull(body.share_section_id) || (scope === 'section' ? intOrNull(doc.section_id) : null);
-    if (scope === 'class' && !classId) {
-        throw new Error('Select a class to share this file with');
-    }
-    if (scope === 'section' && (!classId || !sectionId)) {
-        throw new Error('Select class and section to share this file with');
-    }
-    const when = String(body.visible_when || body.schedule_mode || 'now').toLowerCase();
-    let visibleAt = new Date();
-    if (when === 'scheduled' || (body.student_visible_at && when !== 'now')) {
-        const parsed = new Date(body.student_visible_at);
-        if (Number.isNaN(parsed.getTime())) {
-            throw new Error('Choose a valid date and time for students to see this file');
+function truthyFlag(v) {
+    return v === true || v === 'true' || v === 1 || v === '1';
+}
+
+function parseIdList(raw) {
+    const arr = Array.isArray(raw) ? raw : String(raw || '').split(',');
+    const ids = [];
+    const seen = new Set();
+    arr.forEach((v) => {
+        const n = parseInt(v, 10);
+        if (Number.isFinite(n) && !seen.has(n)) {
+            seen.add(n);
+            ids.push(n);
         }
-        visibleAt = parsed;
+    });
+    return ids;
+}
+
+function parseShareOptions(body, doc) {
+    const shareStudents = truthyFlag(body?.share_with_students);
+    const shareStaff = truthyFlag(body?.share_with_staff);
+    const when = String(body.visible_when || body.schedule_mode || 'now').toLowerCase();
+    let visibleAt = null;
+    if (shareStudents || shareStaff) {
+        visibleAt = new Date();
+        if (when === 'scheduled' || (body.student_visible_at && when !== 'now')) {
+            const parsed = new Date(body.student_visible_at);
+            if (Number.isNaN(parsed.getTime())) {
+                throw new Error('Choose a valid date and time for this file to appear');
+            }
+            visibleAt = parsed;
+        }
     }
+
+    let scope = String(body.share_scope || '').toLowerCase();
+    let classId = null;
+    let sectionId = null;
+    if (shareStudents) {
+        if (!['all', 'class', 'section'].includes(scope)) {
+            if (doc.section_id) scope = 'section';
+            else if (doc.class_id) scope = 'class';
+            else scope = 'all';
+        }
+        classId = intOrNull(body.share_class_id) || intOrNull(doc.class_id);
+        sectionId = intOrNull(body.share_section_id) || (scope === 'section' ? intOrNull(doc.section_id) : null);
+        if (scope === 'class' && !classId) {
+            throw new Error('Select a class to share this file with');
+        }
+        if (scope === 'section' && (!classId || !sectionId)) {
+            throw new Error('Select class and section to share this file with');
+        }
+    }
+
+    let staffScope = null;
+    let staffIds = [];
+    if (shareStaff) {
+        staffScope = String(body.staff_scope || 'all').toLowerCase() === 'custom' ? 'custom' : 'all';
+        staffIds = parseIdList(body.staff_employee_ids);
+        if (staffScope === 'custom' && staffIds.length === 0) {
+            throw new Error('Select at least one staff member');
+        }
+    }
+
     return {
-        share_with_students: true,
-        share_scope: scope,
-        share_class_id: scope === 'all' ? null : classId,
-        share_section_id: scope === 'section' ? sectionId : null,
+        share_with_students: shareStudents,
+        share_scope: shareStudents ? scope : null,
+        share_class_id: shareStudents && scope !== 'all' ? classId : null,
+        share_section_id: shareStudents && scope === 'section' ? sectionId : null,
+        share_with_staff: shareStaff,
+        staff_scope: staffScope,
+        staff_employee_ids: staffIds,
         student_visible_at: visibleAt,
     };
 }
@@ -196,14 +235,18 @@ function studentShareWhere(alias, classId, sectionId, startIdx) {
     return { sql, params };
 }
 
+function isShareVisibleNow(doc) {
+    const visibleAt = doc.student_visible_at ? new Date(doc.student_visible_at) : new Date(0);
+    return visibleAt.getTime() <= Date.now() + 5000;
+}
+
 async function notifyStudentsForDocument(doc) {
     if (!doc || !doc.share_with_students || doc.student_notified_at) return 0;
-    const visibleAt = doc.student_visible_at ? new Date(doc.student_visible_at) : new Date(0);
-    if (visibleAt.getTime() > Date.now() + 5000) return 0;
+    if (!isShareVisibleNow(doc)) return 0;
 
     const kind = String(doc.paper_type || 'file').replace(/_/g, ' ');
     const title = 'New document published for you';
-    const message = `A new ${kind} "${doc.title}" has been published for you. Open Documents on your dashboard to view it.`;
+    const message = `A new ${kind} "${doc.title}" has been published for you. Open Documents to view it.`;
     const params = [title, message];
     let where = `LOWER(COALESCE(s.status, 'Active')) = 'active'`;
     const classId = doc.share_class_id || doc.class_id;
@@ -231,19 +274,69 @@ async function notifyStudentsForDocument(doc) {
     return inserted.rowCount || 0;
 }
 
+async function notifyStaffForDocument(doc, actorUserId) {
+    if (!doc || !doc.share_with_staff || doc.staff_notified_at) return 0;
+    if (!isShareVisibleNow(doc)) return 0;
+
+    const kind = String(doc.paper_type || 'file').replace(/_/g, ' ');
+    const title = 'New document shared with you';
+    const message = `A new ${kind} "${doc.title}" has been shared with you. Open Documents on your dashboard to view it.`;
+    const params = [title, message];
+    let where = `LOWER(COALESCE(e.status, 'Active')) = 'active' AND e.app_user_id IS NOT NULL`;
+    if (actorUserId) {
+        params.push(actorUserId);
+        where += ` AND e.app_user_id IS DISTINCT FROM $${params.length}`;
+    }
+    if (doc.staff_scope === 'custom') {
+        where += ` AND EXISTS (
+            SELECT 1 FROM planning_document_staff pds
+            WHERE pds.document_id = ${Number(doc.document_id)} AND pds.employee_id = e.employee_id
+        )`;
+    }
+
+    const inserted = await pool.query(
+        `INSERT INTO notifications
+            (user_id, family_id, student_id, role, required_permission, type, title, message, link, is_read, created_at)
+         SELECT e.app_user_id, NULL, NULL, 'staff', NULL, 'document', $1, $2, '/?tab=documents', FALSE, NOW()
+         FROM employees e
+         WHERE ${where}`,
+        params
+    );
+    await pool.query(
+        `UPDATE planning_documents SET staff_notified_at = NOW() WHERE document_id = $1`,
+        [doc.document_id]
+    );
+    return inserted.rowCount || 0;
+}
+
+async function saveStaffRecipients(documentId, share) {
+    await pool.query(`DELETE FROM planning_document_staff WHERE document_id = $1`, [documentId]);
+    if (!share.share_with_staff || share.staff_scope !== 'custom' || !share.staff_employee_ids.length) return;
+    for (const empId of share.staff_employee_ids) {
+        await pool.query(
+            `INSERT INTO planning_document_staff (document_id, employee_id) VALUES ($1, $2)
+             ON CONFLICT DO NOTHING`,
+            [documentId, empId]
+        );
+    }
+}
+
 async function releaseDueStudentFiles() {
     try {
         await ensureShareColumns();
         const due = await pool.query(
             `SELECT * FROM planning_documents
              WHERE status = 'published'
-               AND COALESCE(share_with_students, FALSE) = TRUE
-               AND student_notified_at IS NULL
-               AND (student_visible_at IS NULL OR student_visible_at <= NOW())`
+               AND (student_visible_at IS NULL OR student_visible_at <= NOW())
+               AND (
+                    (COALESCE(share_with_students, FALSE) = TRUE AND student_notified_at IS NULL)
+                    OR (COALESCE(share_with_staff, FALSE) = TRUE AND staff_notified_at IS NULL)
+               )`
         );
         let n = 0;
         for (const doc of due.rows) {
             n += await notifyStudentsForDocument(doc);
+            n += await notifyStaffForDocument(doc);
         }
         return n;
     } catch (err) {
@@ -333,6 +426,46 @@ function detectClashes(timetables, target) {
     return clashes;
 }
 
+async function safeQuery(sql, params = [], fallback = []) {
+    try {
+        const r = await pool.query(sql, params);
+        return r.rows;
+    } catch (e) {
+        console.error('planning query', e.message);
+        return fallback;
+    }
+}
+
+router.get('/share-options', async (req, res) => {
+    try {
+        const ctx = await requireActor(req, res);
+        if (!ctx) return;
+        const [classes, sections, staff] = await Promise.all([
+            safeQuery(`SELECT class_id, class_name FROM classes ORDER BY class_name, class_id`),
+            safeQuery(`SELECT section_id, section_name, class_id FROM sections ORDER BY section_name`),
+            safeQuery(`
+                SELECT e.employee_id, e.first_name, e.last_name, e.designation, e.app_user_id,
+                       d.department_name
+                FROM employees e
+                LEFT JOIN departments d ON d.department_id = e.department_id
+                WHERE LOWER(COALESCE(e.status, 'Active')) = 'active'
+                ORDER BY e.first_name, e.last_name
+            `),
+        ]);
+        res.json({
+            classes,
+            sections,
+            staff: staff.map((t) => ({
+                ...t,
+                full_name: [t.first_name, t.last_name].filter(Boolean).join(' ').trim() || `Staff #${t.employee_id}`,
+            })),
+        });
+    } catch (err) {
+        console.error('GET /planning/share-options', err.message);
+        res.status(500).json({ error: 'Server Error' });
+    }
+});
+
 router.get('/meta', async (req, res) => {
     try {
         const ctx = await requireActor(req, res);
@@ -340,9 +473,9 @@ router.get('/meta', async (req, res) => {
         const classId = intOrNull(req.query.class_id);
         const sectionId = intOrNull(req.query.section_id);
         const [years, classes, sections, subjects, teachers, school] = await Promise.all([
-            pool.query(`SELECT id, year_name, is_active FROM academic_years ORDER BY is_active DESC, id DESC`),
-            pool.query(`SELECT class_id, class_name FROM classes ORDER BY class_id`),
-            pool.query(`SELECT section_id, section_name, class_id FROM sections ORDER BY section_name`),
+            pool.query(`SELECT id, year_name, is_active FROM academic_years ORDER BY is_active DESC, id DESC`).catch(() => ({ rows: [] })),
+            pool.query(`SELECT class_id, class_name FROM classes ORDER BY class_name, class_id`).catch(() => ({ rows: [] })),
+            pool.query(`SELECT section_id, section_name, class_id FROM sections ORDER BY section_name`).catch(() => ({ rows: [] })),
             pool.query(
                 `SELECT sub.subject_id, sub.subject_name, sub.section_id, s.class_id
                  FROM subjects sub
@@ -351,7 +484,7 @@ router.get('/meta', async (req, res) => {
                    AND ($2::int IS NULL OR sub.section_id = $2)
                  ORDER BY sub.subject_name`,
                 [classId, sectionId]
-            ),
+            ).catch(() => ({ rows: [] })),
             pool.query(
                 `SELECT DISTINCT e.employee_id, e.first_name, e.last_name, e.designation,
                         BOOL_OR(COALESCE(tca.is_class_teacher, FALSE)) AS is_class_teacher
@@ -372,8 +505,8 @@ router.get('/meta', async (req, res) => {
                  GROUP BY e.employee_id, e.first_name, e.last_name, e.designation
                  ORDER BY e.first_name, e.last_name`,
                 [classId, sectionId]
-            ),
-            pool.query(`SELECT school_name, logo_url, address, tagline FROM school_settings LIMIT 1`),
+            ).catch(() => ({ rows: [] })),
+            pool.query(`SELECT school_name, logo_url, address, tagline FROM school_settings LIMIT 1`).catch(() => ({ rows: [] })),
         ]);
         const schoolRow = school.rows[0] || {};
         res.json({
@@ -518,6 +651,7 @@ router.get('/documents', async (req, res) => {
                     d.reject_reason, d.created_by, d.submitted_at, d.published_at, d.updated_at, d.created_at,
                     d.share_with_students, d.share_scope, d.share_class_id, d.share_section_id,
                     d.student_visible_at, d.student_notified_at,
+                    d.share_with_staff, d.staff_scope, d.staff_notified_at,
                     c.class_name, s.section_name, sub.subject_name,
                     u.full_name AS created_by_name, ay.year_name
              FROM planning_documents d
@@ -768,7 +902,8 @@ router.post('/documents/:id/publish', async (req, res) => {
             `UPDATE planning_documents
              SET status = 'published', current_step = NULL, published_at = NOW(), updated_at = NOW(),
                  share_with_students = $2, share_scope = $3, share_class_id = $4, share_section_id = $5,
-                 student_visible_at = $6, student_notified_at = NULL
+                 student_visible_at = $6, student_notified_at = NULL,
+                 share_with_staff = $7, staff_scope = $8, staff_notified_at = NULL
              WHERE document_id = $1 RETURNING *`,
             [
                 req.params.id,
@@ -777,10 +912,17 @@ router.post('/documents/:id/publish', async (req, res) => {
                 share.share_class_id,
                 share.share_section_id,
                 share.student_visible_at,
+                share.share_with_staff,
+                share.staff_scope,
             ]
         );
         await logReview(pool, doc.document_id, 'publish', 'admin', req.body?.comment, uid);
         const fresh = r.rows[0];
+        try {
+            await saveStaffRecipients(fresh.document_id, share);
+        } catch (e) {
+            console.error('publish staff recipients', e.message);
+        }
         if (doc.created_by) {
             await notifyUser(doc.created_by, {
                 type: 'exam_approval',
@@ -790,14 +932,10 @@ router.post('/documents/:id/publish', async (req, res) => {
             });
         }
         let student_notices = 0;
-        if (fresh.share_with_students) {
-            try {
-                student_notices = await notifyStudentsForDocument(fresh);
-            } catch (e) {
-                console.error('publish student notify', e.message);
-            }
-        }
-        res.json({ ...docRow(fresh), student_notices });
+        let staff_notices = 0;
+        try { student_notices = await notifyStudentsForDocument(fresh); } catch (e) { console.error('publish student notify', e.message); }
+        try { staff_notices = await notifyStaffForDocument(fresh, uid); } catch (e) { console.error('publish staff notify', e.message); }
+        res.json({ ...docRow(fresh), student_notices, staff_notices });
     } catch (err) {
         console.error('POST /planning/documents/:id/publish', err.message);
         res.status(500).json({ error: err.message || 'Server Error' });
@@ -1003,6 +1141,81 @@ router.get('/my-timetable', async (req, res) => {
         });
     } catch (err) {
         console.error('GET /planning/my-timetable', err.message);
+        res.status(500).json({ error: 'Server Error' });
+    }
+});
+
+function staffFileWhere(alias, employeeId, startIdx) {
+    const a = alias || 'd';
+    return {
+        sql: `
+            ${a}.status = 'published'
+            AND COALESCE(${a}.share_with_staff, FALSE) = TRUE
+            AND (${a}.student_visible_at IS NULL OR ${a}.student_visible_at <= NOW())
+            AND (
+                ${a}.staff_scope = 'all'
+                OR EXISTS (
+                    SELECT 1 FROM planning_document_staff pds
+                    WHERE pds.document_id = ${a}.document_id AND pds.employee_id = $${startIdx}
+                )
+            )
+        `,
+        params: [employeeId],
+    };
+}
+
+router.get('/my-files', async (req, res) => {
+    try {
+        const ctx = await requireActor(req, res);
+        if (!ctx) return;
+        let employeeId = intOrNull(req.query.employee_id) || ctx.employeeId;
+        if (intOrNull(req.query.employee_id) && Number(req.query.employee_id) !== Number(ctx.employeeId) && !canLeadTemplates(ctx)) {
+            return res.status(403).json({ error: 'Forbidden' });
+        }
+        if (!employeeId) return res.json([]);
+        const { sql, params } = staffFileWhere('d', employeeId, 1);
+        const r = await pool.query(
+            `SELECT d.document_id, d.title, d.paper_type, d.published_at, d.student_visible_at,
+                    d.share_scope, d.share_with_staff, d.staff_scope, d.total_marks, d.duration_minutes,
+                    c.class_name, s.section_name, sub.subject_name
+             FROM planning_documents d
+             LEFT JOIN classes c ON COALESCE(d.share_class_id, d.class_id) = c.class_id
+             LEFT JOIN sections s ON COALESCE(d.share_section_id, d.section_id) = s.section_id
+             LEFT JOIN subjects sub ON d.subject_id = sub.subject_id
+             WHERE ${sql}
+             ORDER BY COALESCE(d.student_visible_at, d.published_at) DESC NULLS LAST
+             LIMIT 200`,
+            params
+        );
+        res.json(r.rows);
+    } catch (err) {
+        console.error('GET /planning/my-files', err.message);
+        res.status(500).json({ error: 'Server Error' });
+    }
+});
+
+router.get('/my-files/:id', async (req, res) => {
+    try {
+        const ctx = await requireActor(req, res);
+        if (!ctx) return;
+        let employeeId = intOrNull(req.query.employee_id) || ctx.employeeId;
+        if (!employeeId) return res.status(404).json({ error: 'File is not available' });
+        const { sql, params } = staffFileWhere('d', employeeId, 2);
+        const r = await pool.query(
+            `SELECT d.document_id, d.title, d.paper_type, d.content_html, d.published_at,
+                    d.student_visible_at, d.share_scope, d.share_with_staff, d.staff_scope,
+                    d.total_marks, d.duration_minutes, c.class_name, s.section_name, sub.subject_name
+             FROM planning_documents d
+             LEFT JOIN classes c ON COALESCE(d.share_class_id, d.class_id) = c.class_id
+             LEFT JOIN sections s ON COALESCE(d.share_section_id, d.section_id) = s.section_id
+             LEFT JOIN subjects sub ON d.subject_id = sub.subject_id
+             WHERE d.document_id = $1 AND ${sql}`,
+            [req.params.id, ...params]
+        );
+        if (!r.rows[0]) return res.status(404).json({ error: 'File is not available' });
+        res.json(r.rows[0]);
+    } catch (err) {
+        console.error('GET /planning/my-files/:id', err.message);
         res.status(500).json({ error: 'Server Error' });
     }
 });

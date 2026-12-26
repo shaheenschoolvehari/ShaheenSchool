@@ -950,10 +950,10 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
                         setPaper((p: any) => ({ ...p, ...next }));
                         setPublishOpen(false);
                         showToast.success(
-                            payload.share_with_students
+                            payload.share_with_students || payload.share_with_staff
                                 ? (payload.visible_when === 'scheduled'
-                                    ? 'Published. Students will see it at the scheduled time.'
-                                    : 'Published. Students have been notified.')
+                                    ? 'Published. Recipients will see it at the scheduled time.'
+                                    : 'Published. Recipients have been notified.')
                                 : 'Published. Ready to print.'
                         );
                     } catch (e: any) {

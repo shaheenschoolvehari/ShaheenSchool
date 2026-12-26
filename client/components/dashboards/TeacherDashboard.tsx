@@ -7,6 +7,7 @@ import {
   StatCard, Panel, DashShell, DashLoading, DashError, AttendanceDetailsModal,
 } from './shared';
 import DashboardTimetable from './DashboardTimetable';
+import { SharedFilesPanel } from '@/components/planning/SharedFilesPanel';
 
 type TeacherData = {
   teacher: { name: string; designation: string; employee_id: string };
@@ -31,6 +32,13 @@ export default function TeacherDashboard({ userId }: { userId: number }) {
   const [loading, setLoad] = useState(true);
   const [err, setErr] = useState('');
   const [modal, setModal] = useState<{ isOpen: boolean; status: string; classId?: number }>({ isOpen: false, status: '' });
+  const [tab, setTab] = useState('overview');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t) setTab(t);
+  }, []);
 
   useEffect(() => {
     fetch(API + '/dashboard/teacher?user_id=' + userId)
@@ -63,6 +71,30 @@ export default function TeacherDashboard({ userId }: { userId: number }) {
       title="Teacher Portal"
       subtitle={today}
     >
+      <div style={{ display: 'flex', gap: 8, marginBottom: 18, flexWrap: 'wrap' }}>
+        {[
+          { id: 'overview', label: 'Overview', icon: 'bi-speedometer2' },
+          { id: 'documents', label: 'Documents', icon: 'bi-folder2-open' },
+        ].map(t => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            style={{
+              border: tab === t.id ? '1px solid #215E61' : '1px solid #e2e8f0',
+              background: tab === t.id ? '#215E61' : '#fff',
+              color: tab === t.id ? '#fff' : '#475569',
+              borderRadius: 20, padding: '6px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
+            }}
+          >
+            <i className={`bi ${t.icon} me-1`} />{t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'documents' && <SharedFilesPanel variant="page" />}
+
+      {tab !== 'documents' && (<>
       {/* KPI Row */}
       {hasPermission('dash.teacher_kpi', 'read') && (
         <div className="dash-stat-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(200px,1fr))', gap: 14, marginBottom: 20 }}>
@@ -255,6 +287,7 @@ export default function TeacherDashboard({ userId }: { userId: number }) {
           </table>
         </Panel>
       )}
+      </>)}
     </DashShell>
   );
 }

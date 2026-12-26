@@ -753,6 +753,14 @@ async function runEssentialMigrations() {
             ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS share_section_id INTEGER;
             ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS student_visible_at TIMESTAMP;
             ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS student_notified_at TIMESTAMP;
+            ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS share_with_staff BOOLEAN DEFAULT FALSE;
+            ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS staff_scope VARCHAR(20);
+            ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS staff_notified_at TIMESTAMP;
+            CREATE TABLE IF NOT EXISTS planning_document_staff (
+                document_id INTEGER NOT NULL REFERENCES planning_documents(document_id) ON DELETE CASCADE,
+                employee_id INTEGER NOT NULL REFERENCES employees(employee_id) ON DELETE CASCADE,
+                PRIMARY KEY (document_id, employee_id)
+            );
 
             INSERT INTO planning_templates (name, category, description, content_html, is_default)
             SELECT 'Class Test Paper', 'test', 'Standard class test with header, instructions and answer lines',

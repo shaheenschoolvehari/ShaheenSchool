@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { notify } from '@/app/utils/notify';
+import { SharedFilesPanel } from '@/components/planning/SharedFilesPanel';
 
 export default function EmployeeProfile() {
     const { id } = useParams();
@@ -36,6 +37,12 @@ export default function EmployeeProfile() {
     };
 
     useEffect(() => { fetchEmployee(); }, [id]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const t = new URLSearchParams(window.location.search).get('tab');
+        if (t) setActiveTab(t);
+    }, [id]);
 
     const fetchEmployee = async () => {
         try {
@@ -351,6 +358,7 @@ export default function EmployeeProfile() {
                                 <ul className="nav nav-tabs nav-fill" role="tablist">
                                     {[
                                         { key: 'overview', icon: 'bi-person-lines-fill', label: 'Overview' },
+                                        { key: 'documents', icon: 'bi-folder2-open', label: 'Documents' },
                                         { key: 'attendance', icon: 'bi-calendar-check', label: 'Attendance' },
                                     ].map(tab => (
                                         <li className="nav-item" key={tab.key}>
@@ -447,6 +455,13 @@ export default function EmployeeProfile() {
                                                 </div>
                                             )}
                                         </div>
+                                    </div>
+                                )}
+
+                                {activeTab === 'documents' && (
+                                    <div className="animate__animated animate__fadeIn">
+                                        <h5 className="fw-bold mb-4 text-dark border-start border-4 border-primary ps-3">Shared files</h5>
+                                        <SharedFilesPanel variant="page" employeeId={id as string} />
                                     </div>
                                 )}
 

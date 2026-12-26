@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { API, fmt, fmtPKR, C, StatCard, Panel, DashShell, DashLoading, DashError, MaskedAmount } from './shared';
 import DashboardTimetable from './DashboardTimetable';
+import { SharedFilesPanel } from '@/components/planning/SharedFilesPanel';
 
 type GenericData = {
   stats: { total_students:number; total_staff:number; total_classes:number; pending_fees:number; this_month_collected:number; today_collected:number };
@@ -81,6 +82,7 @@ export default function GenericDashboard({ userName, role }: { userName:string; 
       </div>
 
       <DashboardTimetable />
+      <SharedFilesPanel hideIfEmpty />
     </DashShell>
   );
 }

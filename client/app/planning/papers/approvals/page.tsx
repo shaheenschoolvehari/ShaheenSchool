@@ -78,9 +78,11 @@ export default function PaperApprovalsPage() {
                                 <tr key={r.document_id}>
                                     <td className="fw-semibold">
                                         {r.title}
-                                        {r.share_with_students && (
+                                        {(r.share_with_students || r.share_with_staff) && (
                                             <span className="pln-chip ms-2" style={{ background: '#ecfeff', color: '#0e7490' }}>
-                                                {r.student_notified_at ? 'Shared' : 'Scheduled'}
+                                                {r.share_with_students && r.share_with_staff
+                                                    ? 'Students + staff'
+                                                    : r.share_with_staff ? 'Staff' : 'Students'}
                                             </span>
                                         )}
                                     </td>
@@ -126,12 +128,12 @@ export default function PaperApprovalsPage() {
                     setPublishing(true);
                     try {
                         await planSend(`/planning/documents/${publishTarget.document_id}/publish`, 'POST', user.id, payload);
-                        const shared = payload.share_with_students;
+                        const shared = payload.share_with_students || payload.share_with_staff;
                         showToast.success(
                             shared
                                 ? (payload.visible_when === 'scheduled'
-                                    ? 'Published. Students will see it at the scheduled time.'
-                                    : 'Published. Students have been notified.')
+                                    ? 'Published. Recipients will see it at the scheduled time.'
+                                    : 'Published. Recipients have been notified.')
                                 : 'Published. Ready to print.'
                         );
                         setPublishTarget(null);
