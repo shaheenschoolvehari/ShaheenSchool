@@ -86,6 +86,13 @@ function canApproveStep(ctx, currentStep) {
     return STEPS.indexOf(actor) >= STEPS.indexOf(currentStep);
 }
 
+function canLeadTemplates(ctx) {
+    if (!ctx) return false;
+    if (ctx.isSuperAdmin) return true;
+    const n = String(ctx.roleName || '').toLowerCase();
+    return n.includes('admin') || n.includes('principal') || n.includes('vice') || n.includes('coordinator');
+}
+
 function intOrNull(v) {
     const n = parseInt(v, 10);
     return Number.isFinite(n) ? n : null;
@@ -278,7 +285,9 @@ router.post('/templates', async (req, res) => {
     try {
         const ctx = await requireActor(req, res);
         if (!ctx) return;
-        if (!hasMod(ctx, 'planning.templates')) return res.status(403).json({ error: 'Forbidden' });
+        if (!hasMod(ctx, 'planning.templates') || !canLeadTemplates(ctx)) {
+            return res.status(403).json({ error: 'Only Administrator, Principal, Vice Principal or Coordinator can add templates' });
+        }
         const { name, category, description, content_html } = req.body || {};
         if (!name) return res.status(400).json({ error: 'Name is required' });
         const r = await pool.query(
@@ -297,7 +306,9 @@ router.put('/templates/:id', async (req, res) => {
     try {
         const ctx = await requireActor(req, res);
         if (!ctx) return;
-        if (!hasMod(ctx, 'planning.templates')) return res.status(403).json({ error: 'Forbidden' });
+        if (!hasMod(ctx, 'planning.templates') || !canLeadTemplates(ctx)) {
+            return res.status(403).json({ error: 'Only Administrator, Principal, Vice Principal or Coordinator can edit templates' });
+        }
         const { name, category, description, content_html } = req.body || {};
         const r = await pool.query(
             `UPDATE planning_templates
@@ -321,9 +332,15 @@ router.delete('/templates/:id', async (req, res) => {
     try {
         const ctx = await requireActor(req, res);
         if (!ctx) return;
-        if (!hasMod(ctx, 'planning.templates')) return res.status(403).json({ error: 'Forbidden' });
-        await pool.query(`DELETE FROM planning_templates WHERE template_id = $1 AND is_default = FALSE`, [req.params.id]);
-        res.json({ ok: true });
+        if (!hasMod(ctx, 'planning.templates') || !canLeadTemplates(ctx)) {
+            return res.status(403).json({ error: 'Only Administrator, Principal, Vice Principal or Coordinator can delete templates' });
+        }
+        const r = await pool.query(
+            `DELETE FROM planning_templates WHERE template_id = $1 RETURNING template_id, name`,
+            [req.params.id]
+        );
+        if (!r.rows[0]) return res.status(404).json({ error: 'Template not found' });
+        res.json({ ok: true, deleted: r.rows[0] });
     } catch (err) {
         console.error('DELETE /planning/templates', err.message);
         res.status(500).json({ error: 'Server Error' });

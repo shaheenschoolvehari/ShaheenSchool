@@ -340,6 +340,10 @@
     padding: 10px 12px; font-size: 11px; color: #475569; max-height: 140px; overflow: hidden;
 }
 .pln-tpl-preview h1, .pln-tpl-preview h3 { font-size: 13px; margin: 0 0 6px; color: #215E61; }
+.pln-tpl-actions { display: flex; align-items: center; gap: 8px; margin-top: auto; }
+.pln-tpl-actions .btn { min-width: 72px; }
+.pln-tpl-actions-end { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.pln-tpl-card:hover { border-color: #cfe0df; }
 
 /* Timetable grid */
 .pln-tt { width: 100%; border-collapse: separate; border-spacing: 0; background: #fff; }

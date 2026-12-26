@@ -49,8 +49,15 @@ export function downloadBlob(blob: Blob, filename: string) {
 }
 
 export function exportHtmlAsDoc(html: string, title: string) {
+    exportHtmlAsWord(html, title, 'doc');
+}
+
+export function exportHtmlAsWord(html: string, title: string, ext: 'doc' | 'docx' = 'doc') {
     const doc = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${title}</title><style>body{font-family:Calibri,Arial,sans-serif;font-size:12pt;line-height:1.45}h1{font-size:18pt}table{border-collapse:collapse}td,th{border:1px solid #333;padding:4px}</style></head><body>${html}</body></html>`;
-    downloadBlob(new Blob(['\ufeff', doc], { type: 'application/msword' }), `${safeFile(title)}.doc`);
+    const mime = ext === 'docx'
+        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        : 'application/msword';
+    downloadBlob(new Blob(['\ufeff', doc], { type: mime }), `${safeFile(title)}.${ext}`);
 }
 
 export function safeFile(name: string) {
