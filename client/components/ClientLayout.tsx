@@ -7,8 +7,13 @@ import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { useAuth } from '@/contexts/AuthContext';
 import { requestMobileNotificationPermissions, triggerNativeDeviceNotification, setupNativeNotificationActionListener } from '@/utils/nativeNotifications';
+import { installMobilePrint } from '@/utils/nativePrint';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { AnnouncementPopup } from '@/components/announcements/AnnouncementPopup';
+
+if (typeof window !== 'undefined') {
+  installMobilePrint();
+}
 
 const API = process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.com";
 
