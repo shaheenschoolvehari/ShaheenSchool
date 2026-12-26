@@ -202,7 +202,7 @@ async function runMasterSeeder() {
             // Seed Core Role Permissions
             const ROLE_PERMS = {
                 'Administrator': [
-                    'dashboard', 'students', 'academic', 'hrm', '__exam__', 'expenses', 'fees', 'attendance', 'announcements', 'reports', 'settings',
+                    'dashboard', 'students', 'academic', 'hrm', '__exam__', 'expenses', 'income', 'fees', 'attendance', 'announcements', 'reports', 'settings',
                     'announcements.list', 'announcements.create', 'announcements.manage',
                     'dash.admin_kpi', 'dash.admin_charts', 'dash.admin_recent',
                     'dash.teacher_kpi', 'dash.teacher_att', 'dash.teacher_classes',
@@ -216,7 +216,7 @@ async function runMasterSeeder() {
                 ],
                 'Accountant': [
                     'dashboard', 'dash.acc_kpi', 'dash.acc_charts',
-                    'fees', 'expenses', 'reports', 'students',
+                    'fees', 'expenses', 'income', 'reports', 'students',
                     'announcements.list', 'announcements.create'
                 ],
                 'Student': [
@@ -894,6 +894,69 @@ async function runMasterSeeder() {
             console.log("   ✅ Expenses Module Tables set up successfully.");
         } catch (err) {
             console.error("   ❌ Error setting up expense tables:", err.message);
+        }
+    })();
+
+    // =========================================================================
+    // 7b. INCOME MODULE TABLES
+    // =========================================================================
+    await (async () => {
+        try {
+            console.log("💰 Setting up Income Module Tables...");
+
+            await pool.query(`
+                CREATE TABLE IF NOT EXISTS income_heads (
+                    head_id SERIAL PRIMARY KEY,
+                    head_name VARCHAR(100) UNIQUE NOT NULL,
+                    description TEXT,
+                    is_active BOOLEAN DEFAULT TRUE,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            `);
+
+            const defaultIncomeHeads = [
+                ['Tuition / Fee Collection', 'Fee receipts not already tracked in fee module'],
+                ['Donations', 'Voluntary donations and contributions'],
+                ['Grants', 'Government or private grants'],
+                ['Canteen / Shop', 'Canteen, uniform shop and miscellaneous sales'],
+                ['Transport Charges', 'Transport income other than fee slips'],
+                ['Admission Income', 'Admission related receipts'],
+                ['Miscellaneous', 'Other institutional income']
+            ];
+
+            for (const [headName, headDesc] of defaultIncomeHeads) {
+                await pool.query(
+                    `INSERT INTO income_heads (head_name, description) VALUES ($1, $2) ON CONFLICT (head_name) DO NOTHING`,
+                    [headName, headDesc]
+                );
+            }
+
+            await pool.query(`
+                CREATE TABLE IF NOT EXISTS incomes (
+                    income_id SERIAL PRIMARY KEY,
+                    head_id INTEGER REFERENCES income_heads(head_id) ON DELETE SET NULL,
+                    income_title VARCHAR(200) NOT NULL,
+                    amount NUMERIC(12, 2) NOT NULL CHECK (amount >= 0),
+                    income_date DATE DEFAULT CURRENT_DATE,
+                    payment_method VARCHAR(50) DEFAULT 'Cash',
+                    reference_no VARCHAR(100),
+                    received_from VARCHAR(150),
+                    status VARCHAR(20) DEFAULT 'received',
+                    description TEXT,
+                    receipt_url TEXT,
+                    created_by INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    academic_year_id INTEGER REFERENCES academic_years(id) ON DELETE SET NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_incomes_date ON incomes(income_date);
+                CREATE INDEX IF NOT EXISTS idx_incomes_head ON incomes(head_id);
+            `);
+
+            console.log("   ✅ Income Module Tables set up successfully.");
+        } catch (err) {
+            console.error("   ❌ Error setting up income tables:", err.message);
         }
     })();
 

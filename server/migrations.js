@@ -98,6 +98,83 @@ async function runEssentialMigrations() {
             UPDATE expenses SET academic_year_id = (SELECT id FROM academic_years WHERE is_active = TRUE ORDER BY id DESC LIMIT 1) WHERE academic_year_id IS NULL;
         `).catch(() => { /* Tables may not exist yet on fresh install, seeder will create them */ });
 
+        console.log("   → Checking income_heads and incomes tables...");
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS income_heads (
+                head_id SERIAL PRIMARY KEY,
+                head_name VARCHAR(100) UNIQUE NOT NULL,
+                description TEXT,
+                is_active BOOLEAN DEFAULT TRUE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS incomes (
+                income_id SERIAL PRIMARY KEY,
+                head_id INTEGER REFERENCES income_heads(head_id) ON DELETE SET NULL,
+                income_title VARCHAR(200) NOT NULL,
+                amount NUMERIC(12, 2) NOT NULL CHECK (amount >= 0),
+                income_date DATE DEFAULT CURRENT_DATE,
+                payment_method VARCHAR(50) DEFAULT 'Cash',
+                reference_no VARCHAR(100),
+                received_from VARCHAR(150),
+                status VARCHAR(20) DEFAULT 'received',
+                description TEXT,
+                receipt_url TEXT,
+                created_by INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                academic_year_id INTEGER REFERENCES academic_years(id) ON DELETE SET NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_incomes_date ON incomes(income_date);
+            CREATE INDEX IF NOT EXISTS idx_incomes_head ON incomes(head_id);
+
+            INSERT INTO income_heads (head_name, description) VALUES
+                ('Tuition / Fee Collection', 'Fee receipts not already tracked in fee module'),
+                ('Donations', 'Voluntary donations and contributions'),
+                ('Grants', 'Government or private grants'),
+                ('Canteen / Shop', 'Canteen, uniform shop and miscellaneous sales'),
+                ('Transport Charges', 'Transport income other than fee slips'),
+                ('Admission Income', 'Admission related receipts'),
+                ('Miscellaneous', 'Other institutional income')
+            ON CONFLICT (head_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT role_id, 'income', bool_or(can_read), bool_or(can_write), bool_or(can_delete)
+            FROM role_permissions WHERE module_name = 'expenses'
+            GROUP BY role_id
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT role_id, 'income.heads', bool_or(can_read), bool_or(can_write), bool_or(can_delete)
+            FROM role_permissions WHERE module_name IN ('expenses.categories', 'expenses')
+            GROUP BY role_id
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT role_id, 'income.list', bool_or(can_read), bool_or(can_write), bool_or(can_delete)
+            FROM role_permissions WHERE module_name IN ('expenses.list', 'expenses')
+            GROUP BY role_id
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT role_id, 'income.add', bool_or(can_read), bool_or(can_write), bool_or(can_delete)
+            FROM role_permissions WHERE module_name IN ('expenses.add', 'expenses')
+            GROUP BY role_id
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT role_id, 'income.edit', bool_or(can_read), bool_or(can_write), bool_or(can_delete)
+            FROM role_permissions WHERE module_name IN ('expenses.edit', 'expenses')
+            GROUP BY role_id
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT role_id, 'reports.income', bool_or(can_read), bool_or(can_write), bool_or(can_delete)
+            FROM role_permissions WHERE module_name IN ('reports.expenses', 'reports')
+            GROUP BY role_id
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+        `).catch((err) => { console.error('   ⚠️ Income tables migration skipped:', err.message); });
+
         // 4.3 Student roles and user role assignment cleanup migration
         console.log("   → Checking Student roles and user role assignments...");
         await client.query(`
@@ -515,7 +592,7 @@ async function runEssentialMigrations() {
 
             -- Ensure default 'Attendance Boy' role exists with 'attendance' dashboard
             INSERT INTO app_roles (role_name, description, role_level, is_system_default, is_custom, dashboard_access)
-            VALUES ('Attendance Boy', 'Attendance Boy Role — Student & Staff daily attendance marking', 45, TRUE, FALSE, 'attendance')
+            VALUES ('Attendance Boy', 'Attendance Boy Role Student & Staff daily attendance marking', 45, TRUE, FALSE, 'attendance')
             ON CONFLICT (role_name) DO UPDATE
                 SET is_system_default = TRUE,
                     is_custom = FALSE,
@@ -770,7 +847,7 @@ async function runEssentialMigrations() {
 
             INSERT INTO planning_templates (name, category, description, content_html, is_default)
             SELECT 'Mid-Term Examination', 'exam', 'Formal mid-term exam paper layout',
-                   '<h1 style="text-align:center">MID-TERM EXAMINATION</h1><p style="text-align:center">Academic Year ____________</p><p style="text-align:center"><strong>Subject:</strong> ____________ &nbsp; <strong>Class / Section:</strong> ____________</p><p style="text-align:center"><strong>Time allowed:</strong> 2 hours &nbsp; <strong>Total marks:</strong> 50</p><hr/><p><strong>Student name:</strong> ________________ &nbsp; <strong>Admission no:</strong> ________</p><p><strong>Instructions</strong></p><ol><li>Attempt all questions.</li><li>Marks are indicated against each question.</li><li>Mobile phones are not allowed.</li></ol><h3>Section A — Short questions (20)</h3><p>1. ________________________________________________</p><p>2. ________________________________________________</p><h3>Section B — Long questions (30)</h3><p>3. ________________________________________________</p>',
+                   '<h1 style="text-align:center">MID-TERM EXAMINATION</h1><p style="text-align:center">Academic Year ____________</p><p style="text-align:center"><strong>Subject:</strong> ____________ &nbsp; <strong>Class / Section:</strong> ____________</p><p style="text-align:center"><strong>Time allowed:</strong> 2 hours &nbsp; <strong>Total marks:</strong> 50</p><hr/><p><strong>Student name:</strong> ________________ &nbsp; <strong>Admission no:</strong> ________</p><p><strong>Instructions</strong></p><ol><li>Attempt all questions.</li><li>Marks are indicated against each question.</li><li>Mobile phones are not allowed.</li></ol><h3>Section A Short questions (20)</h3><p>1. ________________________________________________</p><p>2. ________________________________________________</p><h3>Section B Long questions (30)</h3><p>3. ________________________________________________</p>',
                    TRUE
             WHERE NOT EXISTS (SELECT 1 FROM planning_templates WHERE name = 'Mid-Term Examination');
 

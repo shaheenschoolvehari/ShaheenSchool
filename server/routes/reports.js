@@ -289,6 +289,119 @@ router.get('/expenses', async (req, res) => {
     }
 });
 
+// ─── 3b. Income Report ───────────────────────────────────────────────────────
+router.get('/income', async (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        const { from_date, to_date, head_id, academic_year_id, status, month } = req.query;
+
+        let fromDate = from_date;
+        let toDate = to_date;
+        if (month && /^\d{4}-\d{2}$/.test(String(month))) {
+            const [y, m] = String(month).split('-').map(Number);
+            fromDate = `${month}-01`;
+            toDate = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+        }
+
+        let query = `
+            SELECT
+                i.income_id,
+                i.income_title,
+                i.amount,
+                i.income_date,
+                i.payment_method,
+                i.received_from,
+                i.reference_no,
+                i.status,
+                i.head_id,
+                h.head_name,
+                i.academic_year_id,
+                ay.year_name AS academic_year_name
+            FROM incomes i
+            LEFT JOIN income_heads h ON i.head_id = h.head_id
+            LEFT JOIN academic_years ay ON i.academic_year_id = ay.id
+            WHERE (i.status IS NULL OR LOWER(i.status) NOT IN ('cancelled', 'rejected'))
+        `;
+        const params = [];
+        let idx = 1;
+
+        if (fromDate) {
+            query += ` AND i.income_date::date >= $${idx++}::date`;
+            params.push(fromDate);
+        }
+        if (toDate) {
+            query += ` AND i.income_date::date <= $${idx++}::date`;
+            params.push(toDate);
+        }
+        if (head_id) {
+            query += ` AND i.head_id = $${idx++}`;
+            params.push(head_id);
+        }
+        if (status && status !== 'all') {
+            query += ` AND LOWER(COALESCE(i.status, '')) = LOWER($${idx++})`;
+            params.push(status);
+        }
+        if (academic_year_id && academic_year_id !== 'all') {
+            query += ` AND (i.academic_year_id = $${idx++} OR i.academic_year_id IS NULL)`;
+            params.push(parseInt(academic_year_id, 10));
+        }
+
+        query += ` ORDER BY i.income_date DESC, i.income_id DESC`;
+
+        const result = await pool.query(query, params);
+
+        const summaryMap = {};
+        let grandTotal = 0;
+        let receivedTotal = 0;
+        let pendingTotal = 0;
+
+        result.rows.forEach(r => {
+            const cat = r.head_name || 'Uncategorized';
+            const amt = parseFloat(r.amount || 0);
+            if (!summaryMap[cat]) summaryMap[cat] = { head_id: r.head_id, head: cat, total: 0, count: 0 };
+            summaryMap[cat].total += amt;
+            summaryMap[cat].count += 1;
+            grandTotal += amt;
+
+            const st = (r.status || '').toLowerCase();
+            if (st === 'received' || st === 'approved' || st === 'paid' || st === 'completed') {
+                receivedTotal += amt;
+            } else if (st === 'pending') {
+                pendingTotal += amt;
+            }
+        });
+
+        const headSummary = Object.values(summaryMap).map(c => ({
+            head_id: c.head_id,
+            head: c.head,
+            total: c.total,
+            count: c.count,
+            percentage: grandTotal > 0 ? Math.round((c.total / grandTotal) * 100) : 0
+        })).sort((a, b) => b.total - a.total);
+
+        res.json({
+            incomes: result.rows,
+            headSummary,
+            grandTotal,
+            receivedTotal,
+            pendingTotal,
+            totalCount: result.rows.length
+        });
+    } catch (err) {
+        console.error('Income report error:', err.message);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+router.get('/income-heads', async (req, res) => {
+    try {
+        const result = await pool.query(`SELECT head_id, head_name FROM income_heads WHERE is_active = true ORDER BY head_name`);
+        res.json(result.rows);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // ─── 4. Fee Heads (for family-fee filter dropdown) ──────────────────────────
 router.get('/fee-heads', async (req, res) => {
     try {

@@ -33,6 +33,8 @@ const EXPECTED_TABLES = [
     // Expenses
     { name: 'expense_categories', critical: true, desc: 'Expense category list' },
     { name: 'expenses', critical: true, desc: 'Expense records' },
+    { name: 'income_heads', critical: true, desc: 'Income head list' },
+    { name: 'incomes', critical: true, desc: 'Income records' },
     // Fees
     { name: 'fee_heads', critical: true, desc: 'Fee types (Tuition, Exam...)' },
     { name: 'fee_plans', critical: true, desc: 'Fee plan groups' },
@@ -85,6 +87,8 @@ const CRITICAL_COLUMNS = {
     // Expenses
     expense_categories: ['category_id', 'category_name', 'is_active', 'updated_at'],
     expenses: ['expense_id', 'category_id', 'expense_title', 'amount', 'status', 'updated_at'],
+    income_heads: ['head_id', 'head_name', 'is_active', 'updated_at'],
+    incomes: ['income_id', 'head_id', 'income_title', 'amount', 'status', 'updated_at'],
     // Fees
     fee_heads: ['head_id', 'head_name', 'head_type', 'frequency', 'is_active'],
     fee_plans: ['plan_id', 'plan_name', 'applies_to_all'],

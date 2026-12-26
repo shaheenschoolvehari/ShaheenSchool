@@ -54,6 +54,8 @@ app.use('/system', require('./routes/system'));
 // Expense Routes
 app.use('/expense-categories', require('./routes/expense-categories'));
 app.use('/expenses', require('./routes/expenses'));
+app.use('/income-heads', require('./routes/income-heads'));
+app.use('/incomes', require('./routes/incomes'));
 // Fee Module Routes
 app.use('/fee-heads', require('./routes/fee-heads'));
 app.use('/fee-plans', require('./routes/fee-plans'));
