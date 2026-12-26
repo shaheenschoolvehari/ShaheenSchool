@@ -20,6 +20,114 @@ const ACTIVE_SLIP_ACCOUNT_SQL = `(
     ))
 )`;
 
+/** SQL predicate identifying non-system Extra fee line items (charged via Extra Charge or non-tuition/non-arrears heads). */
+const EXTRA_LINE_ITEM_FILTER_SQL = `(
+    COALESCE(sli.is_carried_forward, FALSE) = FALSE
+    AND COALESCE(sli.is_waived, FALSE) = FALSE
+    AND sli.amount > 0
+    AND (fh.head_type IS NULL OR LOWER(TRIM(fh.head_type)) NOT IN ('prev_balance', 'tuition'))
+    AND COALESCE(sli.head_id, 0) <> 1
+    AND LOWER(COALESCE(sli.head_name, '')) NOT LIKE '%tuition%'
+    AND LOWER(COALESCE(sli.head_name, '')) NOT LIKE '%tution%'
+    AND LOWER(COALESCE(sli.head_name, '')) NOT LIKE '%family monthly fee%'
+    AND NOT (LOWER(COALESCE(sli.head_name, '')) LIKE '%monthly fee%' AND LOWER(COALESCE(sli.head_name, '')) NOT LIKE '%previous%')
+    AND LOWER(COALESCE(sli.head_name, '')) NOT LIKE '%previous balance%'
+    AND LOWER(COALESCE(sli.head_name, '')) NOT LIKE '%opening balance%'
+    AND LOWER(COALESCE(sli.head_name, '')) NOT LIKE '%advance%'
+)`;
+
+async function getExtraFeeStats() {
+    const [monthExtraRes, allExtraRes, voucherBalRes, scheduledRes] = await Promise.all([
+        pool.query(`
+            SELECT
+                COALESCE(SUM(sli.amount), 0) AS billed,
+                COALESCE(SUM(LEAST(sli.amount, COALESCE(sli.paid_amount, 0))), 0) AS collected,
+                COALESCE(SUM(GREATEST(0, sli.amount - COALESCE(sli.paid_amount, 0))), 0) AS balance
+            FROM slip_line_items sli
+            JOIN monthly_fee_slips ms ON ms.slip_id = sli.slip_id
+            LEFT JOIN fee_heads fh ON fh.head_id = sli.head_id
+            WHERE (ms.month = EXTRACT(MONTH FROM CURRENT_DATE) OR (ms.months_list IS NOT NULL AND EXTRACT(MONTH FROM CURRENT_DATE)::int = ANY(ms.months_list)))
+              AND ms.year = EXTRACT(YEAR FROM CURRENT_DATE)
+              AND (ms.status IS NULL OR LOWER(ms.status) NOT IN ('settled', 'satteled'))
+              AND ${EXTRA_LINE_ITEM_FILTER_SQL}
+        `),
+        pool.query(`
+            SELECT
+                COALESCE(SUM(sli.amount), 0) AS billed,
+                COALESCE(SUM(LEAST(sli.amount, COALESCE(sli.paid_amount, 0))), 0) AS collected
+            FROM slip_line_items sli
+            JOIN monthly_fee_slips ms ON ms.slip_id = sli.slip_id
+            LEFT JOIN fee_heads fh ON fh.head_id = sli.head_id
+            WHERE (ms.status IS NULL OR LOWER(ms.status) NOT IN ('settled', 'satteled'))
+              AND ${EXTRA_LINE_ITEM_FILTER_SQL}
+        `),
+        pool.query(`
+            WITH slip_cf AS (
+                SELECT
+                    ms.slip_id,
+                    COALESCE('fam_' || COALESCE(ms.family_id, s.family_id), 'stu_' || ms.student_id) AS acct,
+                    ms.status,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY COALESCE('fam_' || COALESCE(ms.family_id, s.family_id), 'stu_' || ms.student_id)
+                        ORDER BY ms.year DESC, ms.month DESC, ms.slip_id DESC
+                    ) AS rn,
+                    EXISTS (
+                        SELECT 1 FROM slip_line_items sli2
+                        LEFT JOIN fee_heads fh2 ON fh2.head_id = sli2.head_id
+                        WHERE sli2.slip_id = ms.slip_id
+                          AND (fh2.head_type = 'prev_balance' OR sli2.head_name ILIKE '%previous balance%' OR sli2.head_name ILIKE '%opening balance%')
+                          AND sli2.amount > 0
+                    ) AS has_prev_balance
+                FROM monthly_fee_slips ms
+                LEFT JOIN students s ON ms.student_id = s.student_id
+            )
+            SELECT COALESCE(SUM(GREATEST(0, sli.amount - COALESCE(sli.paid_amount, 0))), 0) AS voucher_balance
+            FROM slip_line_items sli
+            JOIN slip_cf sc ON sc.slip_id = sli.slip_id
+            LEFT JOIN fee_heads fh ON fh.head_id = sli.head_id
+            WHERE LOWER(TRIM(sc.status)) IN ('unpaid', 'partial')
+              AND (
+                  sc.rn = 1
+                  OR NOT EXISTS (
+                      SELECT 1 FROM slip_cf sc2
+                      WHERE sc2.acct = sc.acct
+                        AND sc2.rn < sc.rn
+                        AND sc2.has_prev_balance = true
+                  )
+              )
+              AND ${EXTRA_LINE_ITEM_FILTER_SQL}
+        `),
+        pool.query(`
+            SELECT
+                COALESCE(SUM(amount), 0) AS scheduled_amount,
+                COUNT(*) AS scheduled_count
+            FROM pending_family_adjustments
+            WHERE status = 'pending'
+              AND COALESCE(is_carried_forward, FALSE) = FALSE
+        `),
+    ]);
+
+    const mRow = monthExtraRes.rows[0] || {};
+    const aRow = allExtraRes.rows[0] || {};
+    const vRow = voucherBalRes.rows[0] || {};
+    const sRow = scheduledRes.rows[0] || {};
+
+    const voucherExtraBalance = parseFloat(vRow.voucher_balance) || 0;
+    const scheduledExtraBalance = parseFloat(sRow.scheduled_amount) || 0;
+
+    return {
+        this_month_extra_billed: parseFloat(mRow.billed) || 0,
+        this_month_extra_collected: parseFloat(mRow.collected) || 0,
+        this_month_extra_balance: parseFloat(mRow.balance) || 0,
+        total_extra_billed: parseFloat(aRow.billed) || 0,
+        total_extra_collected: parseFloat(aRow.collected) || 0,
+        voucher_extra_balance: voucherExtraBalance,
+        scheduled_extra_balance: scheduledExtraBalance,
+        scheduled_extra_count: parseInt(sRow.scheduled_count, 10) || 0,
+        extra_balance: voucherExtraBalance + scheduledExtraBalance,
+    };
+}
+
 // ============================================================
 //  TEACHER DASHBOARD  GET /dashboard/teacher?user_id=
 // ============================================================
@@ -222,6 +330,7 @@ router.get('/accountant', async (req, res) => {
             inactiveStudentPendingRes,
             thisMonthAdvanceRes,
             trustedStudentsRes,
+            extraFeeStats,
         ] = await Promise.all([
             pool.query(`
                 SELECT COALESCE(SUM(amount_paid),0) AS collected
@@ -547,6 +656,8 @@ router.get('/accountant', async (req, res) => {
                 WHERE LOWER(TRIM(category)) = 'trusted'
                   AND LOWER(COALESCE(status, 'Active')) = 'active'
             `),
+
+            getExtraFeeStats(),
         ]);
 
         res.json({
@@ -566,6 +677,7 @@ router.get('/accountant', async (req, res) => {
                 inactive_student_pending_dues: parseFloat(inactiveStudentPendingRes.rows[0]?.total) || 0,
                 this_month_advance_collected: parseFloat(thisMonthAdvanceRes.rows[0]?.total) || 0,
                 trusted_students_count: parseInt(trustedStudentsRes.rows[0]?.total) || 0,
+                ...extraFeeStats,
             },
             fee_chart: feeChartRes.rows.map(r => ({ date: r.date, label: fmt(r.date), amount: parseFloat(r.amount) || 0 })),
             monthly_chart: monthlyChartRes.rows.map(r => ({ label: r.month_label, amount: parseFloat(r.amount) || 0 })),
@@ -604,6 +716,7 @@ router.get('/', async (req, res) => {
             inactiveStudentPendingRes,
             thisMonthAdvanceRes,
             trustedStudentsRes,
+            extraFeeStats,
         ] = await Promise.all([
 
             // 1. Total active students
@@ -1003,6 +1116,8 @@ router.get('/', async (req, res) => {
                 WHERE LOWER(TRIM(category)) = 'trusted'
                   AND LOWER(COALESCE(status, 'Active')) = 'active'
             `),
+
+            getExtraFeeStats(),
         ]);
 
         // ── Format chart dates ──────────────────────────────────────────────
@@ -1055,6 +1170,7 @@ router.get('/', async (req, res) => {
                 inactive_student_pending_dues: parseFloat(inactiveStudentPendingRes.rows[0]?.total) || 0,
                 this_month_advance_collected: parseFloat(thisMonthAdvanceRes.rows[0]?.total) || 0,
                 trusted_students_count: parseInt(trustedStudentsRes.rows[0]?.total) || 0,
+                ...extraFeeStats,
             },
             today_student_att: {
                 present: parseInt(todayStudAtt.present) || 0,
@@ -1395,6 +1511,186 @@ router.get('/attendance', async (req, res) => {
         });
     } catch (err) {
         console.error('[Dashboard/Attendance]', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ============================================================
+//  EXTRA FEE COLLECTION & UTILIZATION OVERVIEW  GET /dashboard/extra-overview
+// ============================================================
+router.get('/extra-overview', async (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        const [summary, byHeadVouchersRes, byHeadScheduledRes, recentVoucherItemsRes, scheduledItemsRes] = await Promise.all([
+            getExtraFeeStats(),
+            pool.query(`
+                WITH slip_cf AS (
+                    SELECT
+                        ms.slip_id,
+                        COALESCE('fam_' || COALESCE(ms.family_id, s.family_id), 'stu_' || ms.student_id) AS acct,
+                        ms.status,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY COALESCE('fam_' || COALESCE(ms.family_id, s.family_id), 'stu_' || ms.student_id)
+                            ORDER BY ms.year DESC, ms.month DESC, ms.slip_id DESC
+                        ) AS rn,
+                        EXISTS (
+                            SELECT 1 FROM slip_line_items sli2
+                            LEFT JOIN fee_heads fh2 ON fh2.head_id = sli2.head_id
+                            WHERE sli2.slip_id = ms.slip_id
+                              AND (fh2.head_type = 'prev_balance' OR sli2.head_name ILIKE '%previous balance%' OR sli2.head_name ILIKE '%opening balance%')
+                              AND sli2.amount > 0
+                        ) AS has_prev_balance
+                    FROM monthly_fee_slips ms
+                    LEFT JOIN students s ON ms.student_id = s.student_id
+                )
+                SELECT
+                    COALESCE(NULLIF(TRIM(fh.head_name), ''), TRIM(sli.head_name)) AS head_name,
+                    COUNT(*) AS item_count,
+                    COALESCE(SUM(sli.amount), 0) AS total_billed,
+                    COALESCE(SUM(LEAST(sli.amount, COALESCE(sli.paid_amount, 0))), 0) AS total_collected,
+                    COALESCE(SUM(
+                        CASE
+                            WHEN LOWER(TRIM(sc.status)) IN ('unpaid', 'partial')
+                             AND (
+                                sc.rn = 1
+                                OR NOT EXISTS (
+                                    SELECT 1 FROM slip_cf sc2
+                                    WHERE sc2.acct = sc.acct
+                                      AND sc2.rn < sc.rn
+                                      AND sc2.has_prev_balance = true
+                                )
+                             )
+                            THEN GREATEST(0, sli.amount - COALESCE(sli.paid_amount, 0))
+                            ELSE 0
+                        END
+                    ), 0) AS remaining_balance
+                FROM slip_line_items sli
+                JOIN monthly_fee_slips ms ON ms.slip_id = sli.slip_id
+                JOIN slip_cf sc ON sc.slip_id = sli.slip_id
+                LEFT JOIN fee_heads fh ON fh.head_id = sli.head_id
+                WHERE (ms.status IS NULL OR LOWER(ms.status) NOT IN ('settled', 'satteled'))
+                  AND ${EXTRA_LINE_ITEM_FILTER_SQL}
+                GROUP BY COALESCE(NULLIF(TRIM(fh.head_name), ''), TRIM(sli.head_name))
+                ORDER BY total_billed DESC
+            `),
+            pool.query(`
+                SELECT
+                    COALESCE(NULLIF(TRIM(fh.head_name), ''), TRIM(pfa.head_name)) AS head_name,
+                    COUNT(*) AS scheduled_count,
+                    COALESCE(SUM(pfa.amount), 0) AS scheduled_amount
+                FROM pending_family_adjustments pfa
+                LEFT JOIN fee_heads fh ON fh.head_id = pfa.head_id
+                WHERE pfa.status = 'pending'
+                  AND COALESCE(pfa.is_carried_forward, FALSE) = FALSE
+                GROUP BY COALESCE(NULLIF(TRIM(fh.head_name), ''), TRIM(pfa.head_name))
+            `),
+            pool.query(`
+                SELECT
+                    sli.item_id,
+                    ms.slip_id,
+                    ms.month,
+                    ms.year,
+                    ms.status AS slip_status,
+                    ms.family_id,
+                    sli.head_name,
+                    sli.note,
+                    sli.amount,
+                    COALESCE(sli.paid_amount, 0) AS paid_amount,
+                    GREATEST(0, sli.amount - COALESCE(sli.paid_amount, 0)) AS remaining,
+                    COALESCE(
+                        NULLIF(TRIM(CONCAT_WS(' ', s.first_name, s.last_name)), ''),
+                        NULLIF(TRIM(f.primary_contact_name), ''),
+                        'Student #' || ms.student_id::text
+                    ) AS account_name,
+                    COALESCE(c.class_name, '—') AS class_name
+                FROM slip_line_items sli
+                JOIN monthly_fee_slips ms ON ms.slip_id = sli.slip_id
+                LEFT JOIN fee_heads fh ON fh.head_id = sli.head_id
+                LEFT JOIN students s ON s.student_id = ms.student_id
+                LEFT JOIN families f ON f.family_id = COALESCE(ms.family_id, s.family_id)
+                LEFT JOIN classes c ON c.class_id = COALESCE(s.class_id, ms.class_id)
+                WHERE (ms.status IS NULL OR LOWER(ms.status) NOT IN ('settled', 'satteled'))
+                  AND ${EXTRA_LINE_ITEM_FILTER_SQL}
+                ORDER BY ms.year DESC, ms.month DESC, sli.item_id DESC
+                LIMIT 30
+            `),
+            pool.query(`
+                SELECT
+                    pfa.adjustment_id,
+                    pfa.family_id,
+                    pfa.student_id,
+                    pfa.head_name,
+                    pfa.amount,
+                    pfa.reason,
+                    pfa.target_month,
+                    pfa.target_year,
+                    pfa.created_at,
+                    COALESCE(
+                        NULLIF(TRIM(CONCAT_WS(' ', s.first_name, s.last_name)), ''),
+                        NULLIF(TRIM(f.primary_contact_name), ''),
+                        CASE WHEN pfa.family_id IS NOT NULL THEN 'Family ' || pfa.family_id ELSE 'Student #' || pfa.student_id::text END
+                    ) AS account_name,
+                    COALESCE(c.class_name, '—') AS class_name
+                FROM pending_family_adjustments pfa
+                LEFT JOIN students s ON s.student_id = pfa.student_id
+                LEFT JOIN families f ON f.family_id = COALESCE(pfa.family_id, s.family_id)
+                LEFT JOIN classes c ON c.class_id = s.class_id
+                WHERE pfa.status = 'pending'
+                  AND COALESCE(pfa.is_carried_forward, FALSE) = FALSE
+                ORDER BY pfa.target_year ASC, pfa.target_month ASC, pfa.adjustment_id DESC
+                LIMIT 30
+            `),
+        ]);
+
+        const headMap = new Map();
+        for (const r of byHeadVouchersRes.rows) {
+            const key = r.head_name || 'Extra Charge';
+            headMap.set(key, {
+                head_name: key,
+                item_count: parseInt(r.item_count, 10) || 0,
+                total_billed: parseFloat(r.total_billed) || 0,
+                total_collected: parseFloat(r.total_collected) || 0,
+                remaining_balance: parseFloat(r.remaining_balance) || 0,
+                scheduled_count: 0,
+                scheduled_amount: 0,
+            });
+        }
+        for (const r of byHeadScheduledRes.rows) {
+            const key = r.head_name || 'Extra Charge';
+            const existing = headMap.get(key) || {
+                head_name: key,
+                item_count: 0,
+                total_billed: 0,
+                total_collected: 0,
+                remaining_balance: 0,
+                scheduled_count: 0,
+                scheduled_amount: 0,
+            };
+            existing.scheduled_count += parseInt(r.scheduled_count, 10) || 0;
+            existing.scheduled_amount += parseFloat(r.scheduled_amount) || 0;
+            headMap.set(key, existing);
+        }
+
+        const by_head = Array.from(headMap.values()).sort(
+            (a, b) => (b.total_billed + b.scheduled_amount) - (a.total_billed + a.scheduled_amount)
+        );
+
+        res.json({
+            summary,
+            by_head,
+            recent_items: recentVoucherItemsRes.rows.map(r => ({
+                ...r,
+                amount: parseFloat(r.amount) || 0,
+                paid_amount: parseFloat(r.paid_amount) || 0,
+                remaining: parseFloat(r.remaining) || 0,
+            })),
+            scheduled_items: scheduledItemsRes.rows.map(r => ({
+                ...r,
+                amount: parseFloat(r.amount) || 0,
+            })),
+        });
+    } catch (err) {
+        console.error('[Dashboard/ExtraOverview]', err);
         res.status(500).json({ error: err.message });
     }
 });

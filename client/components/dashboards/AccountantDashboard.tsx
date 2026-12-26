@@ -8,7 +8,7 @@ import {
 } from 'recharts';
 import {
   API, MONTHS, fmt, fmtPKR, C,
-  StatCard, Panel, DashShell, DashLoading, DashError, EmptyChart, RecentPaymentsTable, MaskedAmount, DailyFeeReceipts, CollectionVelocityCurve
+  StatCard, Panel, DashShell, DashLoading, DashError, EmptyChart, RecentPaymentsTable, MaskedAmount, DailyFeeReceipts, CollectionVelocityCurve, ExtraFeeOverviewModal
 } from './shared';
 
 type AccountantData = {
@@ -24,6 +24,15 @@ type AccountantData = {
     inactive_student_pending_dues?: number;
     this_month_advance_collected?: number;
     trusted_students_count?: number;
+    this_month_extra_billed?: number;
+    this_month_extra_collected?: number;
+    this_month_extra_balance?: number;
+    total_extra_billed?: number;
+    total_extra_collected?: number;
+    voucher_extra_balance?: number;
+    scheduled_extra_balance?: number;
+    scheduled_extra_count?: number;
+    extra_balance?: number;
   };
   fee_chart: { date: string; label: string; amount: number }[];
   monthly_chart: { label: string; amount: number }[];
@@ -46,6 +55,7 @@ export default function AccountantDashboard({ userName }: { userName: string }) 
   const [loading, setLoad] = useState(true);
   const [err, setErr] = useState('');
   const [cardsExpanded, setCardsExpanded] = useState(false);
+  const [showExtraModal, setShowExtraModal] = useState(false);
 
   const loadDashboard = useCallback((isSilent = false) => {
     if (!isSilent) setLoad(true);
@@ -97,6 +107,9 @@ export default function AccountantDashboard({ userName }: { userName: string }) 
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   const curMonth = MONTHS[new Date().getMonth()];
   const maxAmt = Math.max(...(data.monthly_chart || []).map(r => r.amount), 1);
+  const extraPct = (s.this_month_extra_billed || 0) > 0
+    ? Math.min(100, Math.round(((s.this_month_extra_collected || 0) / (s.this_month_extra_billed || 1)) * 100))
+    : 0;
 
   return (
     <DashShell
@@ -150,7 +163,7 @@ export default function AccountantDashboard({ userName }: { userName: string }) 
                 e.currentTarget.style.transform = 'none';
               }}
             >
-              <span>{cardsExpanded ? 'Show Less' : 'More Cards (8)'}</span>
+              <span>{cardsExpanded ? 'Show Less' : 'More Cards (10)'}</span>
               <span style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -179,6 +192,22 @@ export default function AccountantDashboard({ userName }: { userName: string }) 
               <StatCard icon="bi-cash-coin" label="Today Collected" value={<MaskedAmount amount={s.today_collected} />} sub="Fee received today" accent={C.green} />
               <StatCard icon="bi-graph-up-arrow" label={curMonth + ' Collected'} value={<MaskedAmount amount={s.month_collected} />} sub="This month total" accent={C.teal} />
               <StatCard icon="bi-arrow-down-left-circle-fill" label={curMonth + ' Advance Fee'} value={<MaskedAmount amount={s.this_month_advance_collected || 0} />} sub="Advance collected" accent="#8b5cf6" />
+              <StatCard
+                icon="bi-stars"
+                label="Extra"
+                value={<MaskedAmount amount={s.this_month_extra_collected || 0} />}
+                sub={`${curMonth} collected (${extraPct}% of billed) · Tap for overview`}
+                accent="#0ea5e9"
+                onClick={() => setShowExtraModal(true)}
+              />
+              <StatCard
+                icon="bi-hourglass-split"
+                label="Extra Balance"
+                value={<MaskedAmount amount={s.extra_balance || 0} />}
+                sub={`${s.scheduled_extra_count ? `${s.scheduled_extra_count} next-mo scheduled · ` : ''}Unpaid + queued · Tap for overview`}
+                accent="#f59e0b"
+                onClick={() => setShowExtraModal(true)}
+              />
               <StatCard icon="bi-piggy-bank-fill" label={curMonth + ' Tuition Billed'} value={<MaskedAmount amount={s.this_month_tuition_billed || 0} />} sub="Only tuition fee" accent={C.teal} />
               <StatCard icon="bi-journal-check" label={curMonth + ' Tuition + Prev'} value={<MaskedAmount amount={s.this_month_tuition_and_prev_billed || 0} />} sub="Tuition + past arrears" accent="#0284c7" />
               {/* <StatCard icon="bi-exclamation-octagon-fill" label={curMonth + ' Dues'} value={<MaskedAmount amount={s.this_month_remaining_dues || 0} />} sub="Current month unpaid" accent={C.red} /> */}
@@ -295,6 +324,7 @@ export default function AccountantDashboard({ userName }: { userName: string }) 
         </div>
       </Panel> */}
 
+      <ExtraFeeOverviewModal isOpen={showExtraModal} onClose={() => setShowExtraModal(false)} curMonth={curMonth} />
     </DashShell>
   );
 }

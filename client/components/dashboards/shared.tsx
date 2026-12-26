@@ -355,24 +355,31 @@ export const C = {
 
 // Stat Card
 export function StatCard({
-  icon, label, value, sub, accent,
+  icon, label, value, sub, accent, onClick,
 }: {
   icon: string; label: string; value: React.ReactNode;
-  sub?: React.ReactNode; color?: string; accent: string;
+  sub?: React.ReactNode; color?: string; accent: string; onClick?: () => void;
 }) {
   return (
-    <div className="dash-stat-card" style={{
-      background: '#fff',
-      borderRadius: 18,
-      padding: '22px 24px 20px',
-      boxShadow: '0 1px 3px rgba(0,0,0,0.06),0 4px 20px rgba(35,61,77,0.07)',
-      border: '1px solid #f1f5f9',
-      borderLeft: '4px solid ' + accent,
-      display: 'flex',
-      flexDirection: 'column' as const,
-      gap: 14,
-      transition: 'box-shadow 0.2s,transform 0.2s',
-    }}
+    <div
+      className="dash-stat-card"
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } : undefined}
+      style={{
+        background: '#fff',
+        borderRadius: 18,
+        padding: '22px 24px 20px',
+        boxShadow: '0 1px 3px rgba(0,0,0,0.06),0 4px 20px rgba(35,61,77,0.07)',
+        border: '1px solid #f1f5f9',
+        borderLeft: '4px solid ' + accent,
+        display: 'flex',
+        flexDirection: 'column' as const,
+        gap: 14,
+        transition: 'box-shadow 0.2s,transform 0.2s',
+        cursor: onClick ? 'pointer' : undefined,
+      }}
       onMouseEnter={e => {
         const el = e.currentTarget as HTMLElement;
         el.style.boxShadow = '0 8px 30px rgba(35,61,77,0.13)';
@@ -1397,6 +1404,388 @@ export function DailyFeeReceipts() {
         </div>
       </div>
     </div>
+  );
+}
+
+export function ExtraFeeOverviewModal({
+  isOpen,
+  onClose,
+  curMonth,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  curMonth: string;
+}) {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState<'heads' | 'vouchers' | 'scheduled'>('heads');
+  const [payload, setPayload] = useState<{
+    summary: {
+      this_month_extra_billed: number;
+      this_month_extra_collected: number;
+      this_month_extra_balance: number;
+      total_extra_billed: number;
+      total_extra_collected: number;
+      voucher_extra_balance: number;
+      scheduled_extra_balance: number;
+      scheduled_extra_count: number;
+      extra_balance: number;
+    };
+    by_head: {
+      head_name: string;
+      item_count: number;
+      total_billed: number;
+      total_collected: number;
+      remaining_balance: number;
+      scheduled_count: number;
+      scheduled_amount: number;
+    }[];
+    recent_items: {
+      item_id: number;
+      slip_id: number;
+      month: number;
+      year: number;
+      slip_status: string;
+      head_name: string;
+      note?: string | null;
+      amount: number;
+      paid_amount: number;
+      remaining: number;
+      account_name: string;
+      class_name: string;
+    }[];
+    scheduled_items: {
+      adjustment_id: number;
+      head_name: string;
+      amount: number;
+      reason?: string | null;
+      target_month: number;
+      target_year: number;
+      account_name: string;
+      class_name: string;
+    }[];
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setLoading(true);
+    setError('');
+    fetch(`${API}/dashboard/extra-overview`, { cache: 'no-store' })
+      .then(async r => {
+        if (!r.ok) {
+          const j = await r.json().catch(() => null);
+          throw new Error(j?.error || 'Failed to load extra fee overview');
+        }
+        return r.json();
+      })
+      .then(d => setPayload(d))
+      .catch(e => setError(String(e?.message || e)))
+      .finally(() => setLoading(false));
+  }, [isOpen]);
+
+  if (!isOpen || typeof document === 'undefined') return null;
+
+  const sm = payload?.summary;
+  const monthPct = sm && sm.this_month_extra_billed > 0
+    ? Math.min(100, Math.round((sm.this_month_extra_collected / sm.this_month_extra_billed) * 100))
+    : 0;
+  const totalPct = sm && sm.total_extra_billed > 0
+    ? Math.min(100, Math.round((sm.total_extra_collected / sm.total_extra_billed) * 100))
+    : 0;
+
+  return createPortal(
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 99999,
+        background: 'rgba(15, 23, 42, 0.7)',
+        backdropFilter: 'blur(6px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 12,
+      }}
+      onClick={onClose}
+    >
+      <div
+        className="modal-content-custom"
+        style={{
+          background: '#ffffff',
+          borderRadius: 24,
+          width: '100%',
+          maxWidth: 820,
+          maxHeight: '90dvh',
+          display: 'flex',
+          flexDirection: 'column',
+          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.28)',
+          overflow: 'hidden',
+          border: '1px solid #e2e8f0',
+        }}
+        onClick={e => e.stopPropagation()}
+      >
+        <div style={{
+          padding: '16px 20px',
+          background: 'linear-gradient(135deg, #1e3644 0%, #215E61 100%)',
+          color: '#fff',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 10,
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{
+              width: 38, height: 38, borderRadius: 12,
+              background: 'rgba(255,255,255,0.16)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: 18, color: '#fff',
+            }}>
+              <i className="bi bi-stars" />
+            </div>
+            <div>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#fff' }}>
+                Extra Collection &amp; Balance Overview
+              </h3>
+              <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.78)' }}>
+                Same-month extra charges, fee-head utilization &amp; next-month scheduled dues
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              width: 34, height: 34, borderRadius: 11, border: 'none',
+              background: 'rgba(255,255,255,0.16)', color: '#fff', cursor: 'pointer',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+            }}
+            aria-label="Close"
+          >
+            <i className="bi bi-x-lg" />
+          </button>
+        </div>
+
+        <div style={{ padding: '16px 18px', overflowY: 'auto', flex: 1 }}>
+          {loading ? (
+            <div style={{ textAlign: 'center', padding: '40px 0', color: '#64748b' }}>
+              <div className="spinner-border spinner-border-sm me-2" /> Loading extra fee breakdown...
+            </div>
+          ) : error ? (
+            <div className="alert alert-danger mb-0">{error}</div>
+          ) : payload && sm ? (
+            <>
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))',
+                gap: 10,
+                marginBottom: 16,
+              }}>
+                <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 16, padding: '12px 14px' }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#0369a1', textTransform: 'uppercase' }}>{curMonth} Extra Collected</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: '#0c4a6e', marginTop: 4 }}>
+                    <MaskedAmount amount={sm.this_month_extra_collected} />
+                  </div>
+                  <div style={{ fontSize: 11, color: '#0284c7', marginTop: 3 }}>
+                    {monthPct}% of {fmtPKR(sm.this_month_extra_billed)} billed
+                  </div>
+                </div>
+
+                <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 16, padding: '12px 14px' }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#15803d', textTransform: 'uppercase' }}>All-Time Extra Paid</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: '#14532d', marginTop: 4 }}>
+                    <MaskedAmount amount={sm.total_extra_collected} />
+                  </div>
+                  <div style={{ fontSize: 11, color: '#16a34a', marginTop: 3 }}>
+                    {totalPct}% of {fmtPKR(sm.total_extra_billed)} total
+                  </div>
+                </div>
+
+                <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 16, padding: '12px 14px' }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#b45309', textTransform: 'uppercase' }}>Unpaid on Vouchers</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: '#78350f', marginTop: 4 }}>
+                    <MaskedAmount amount={sm.voucher_extra_balance} />
+                  </div>
+                  <div style={{ fontSize: 11, color: '#d97706', marginTop: 3 }}>
+                    {curMonth} due: {fmtPKR(sm.this_month_extra_balance)}
+                  </div>
+                </div>
+
+                <div style={{ background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: 16, padding: '12px 14px' }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#7e22ce', textTransform: 'uppercase' }}>Next-Mo Scheduled</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: '#581c87', marginTop: 4 }}>
+                    <MaskedAmount amount={sm.scheduled_extra_balance} />
+                  </div>
+                  <div style={{ fontSize: 11, color: '#9333ea', marginTop: 3 }}>
+                    {sm.scheduled_extra_count} pending adjustment(s)
+                  </div>
+                </div>
+              </div>
+
+              <div className="d-flex flex-wrap gap-2 mb-3">
+                <button
+                  type="button"
+                  onClick={() => setTab('heads')}
+                  className={`btn btn-sm ${tab === 'heads' ? 'btn-dark' : 'btn-outline-secondary'}`}
+                >
+                  By Fee Head ({payload.by_head.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('vouchers')}
+                  className={`btn btn-sm ${tab === 'vouchers' ? 'btn-dark' : 'btn-outline-secondary'}`}
+                >
+                  Recent Voucher Charges ({payload.recent_items.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('scheduled')}
+                  className={`btn btn-sm ${tab === 'scheduled' ? 'btn-dark' : 'btn-outline-secondary'}`}
+                >
+                  Scheduled Next Month ({payload.scheduled_items.length})
+                </button>
+              </div>
+
+              {tab === 'heads' && (
+                payload.by_head.length === 0 ? (
+                  <div className="text-center text-muted py-4 small">No extra fee charges recorded yet.</div>
+                ) : (
+                  <div className="table-responsive">
+                    <table className="table table-sm table-hover align-middle mb-0" style={{ fontSize: 13 }}>
+                      <thead className="table-light">
+                        <tr>
+                          <th>Extra Fee Head</th>
+                          <th className="text-center">Items</th>
+                          <th className="text-end">Billed</th>
+                          <th className="text-end">Collected</th>
+                          <th className="text-end">Voucher Bal.</th>
+                          <th className="text-end">Next-Mo</th>
+                          <th style={{ minWidth: 110 }}>Utilized</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {payload.by_head.map(h => {
+                          const pct = h.total_billed > 0 ? Math.min(100, Math.round((h.total_collected / h.total_billed) * 100)) : 0;
+                          return (
+                            <tr key={h.head_name}>
+                              <td className="fw-semibold">{h.head_name}</td>
+                              <td className="text-center">{h.item_count}</td>
+                              <td className="text-end">{fmtPKR(h.total_billed)}</td>
+                              <td className="text-end text-success fw-semibold">{fmtPKR(h.total_collected)}</td>
+                              <td className="text-end text-danger fw-semibold">{fmtPKR(h.remaining_balance)}</td>
+                              <td className="text-end text-primary">{h.scheduled_amount > 0 ? fmtPKR(h.scheduled_amount) : '—'}</td>
+                              <td>
+                                <div className="d-flex align-items-center gap-2">
+                                  <div className="progress flex-grow-1" style={{ height: 6 }}>
+                                    <div className="progress-bar bg-success" style={{ width: `${pct}%` }} />
+                                  </div>
+                                  <span className="small fw-bold" style={{ minWidth: 32 }}>{pct}%</span>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              )}
+
+              {tab === 'vouchers' && (
+                payload.recent_items.length === 0 ? (
+                  <div className="text-center text-muted py-4 small">No voucher extra items found.</div>
+                ) : (
+                  <div className="table-responsive">
+                    <table className="table table-sm table-hover align-middle mb-0" style={{ fontSize: 12.5 }}>
+                      <thead className="table-light">
+                        <tr>
+                          <th>Student / Family</th>
+                          <th>Extra Head</th>
+                          <th>Month</th>
+                          <th className="text-end">Amount</th>
+                          <th className="text-end">Paid</th>
+                          <th className="text-end">Balance</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {payload.recent_items.map(it => (
+                          <tr key={it.item_id}>
+                            <td>
+                              <div className="fw-semibold">{it.account_name}</div>
+                              <div className="text-muted" style={{ fontSize: 11 }}>{it.class_name} · #{it.slip_id}</div>
+                            </td>
+                            <td>
+                              <div className="fw-semibold">{it.head_name}</div>
+                              {it.note && <div className="text-muted" style={{ fontSize: 11 }}>{it.note}</div>}
+                            </td>
+                            <td>{MONTHS[(it.month - 1 + 12) % 12]} {it.year}</td>
+                            <td className="text-end">{fmtPKR(it.amount)}</td>
+                            <td className="text-end text-success">{fmtPKR(it.paid_amount)}</td>
+                            <td className="text-end fw-bold" style={{ color: it.remaining > 0 ? '#dc2626' : '#16a34a' }}>
+                              {it.remaining > 0 ? fmtPKR(it.remaining) : 'Paid'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              )}
+
+              {tab === 'scheduled' && (
+                payload.scheduled_items.length === 0 ? (
+                  <div className="text-center text-muted py-4 small">No pending next-month extra charges scheduled.</div>
+                ) : (
+                  <div className="table-responsive">
+                    <table className="table table-sm table-hover align-middle mb-0" style={{ fontSize: 12.5 }}>
+                      <thead className="table-light">
+                        <tr>
+                          <th>Student / Family</th>
+                          <th>Extra Head</th>
+                          <th>Target Month</th>
+                          <th className="text-end">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {payload.scheduled_items.map(sc => (
+                          <tr key={sc.adjustment_id}>
+                            <td>
+                              <div className="fw-semibold">{sc.account_name}</div>
+                              <div className="text-muted" style={{ fontSize: 11 }}>{sc.class_name}</div>
+                            </td>
+                            <td>
+                              <div className="fw-semibold">{sc.head_name}</div>
+                              {sc.reason && <div className="text-muted" style={{ fontSize: 11 }}>{sc.reason}</div>}
+                            </td>
+                            <td>{MONTHS[(sc.target_month - 1 + 12) % 12]} {sc.target_year}</td>
+                            <td className="text-end fw-bold text-primary">{fmtPKR(sc.amount)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              )}
+            </>
+          ) : null}
+        </div>
+
+        <div style={{
+          padding: '12px 18px',
+          borderTop: '1px solid #e2e8f0',
+          background: '#f8fafc',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 10,
+        }}>
+          <Link href="/fees/collect" className="btn btn-sm btn-outline-primary" onClick={onClose}>
+            <i className="bi bi-cash-coin me-1" /> Go to Fee Collection
+          </Link>
+          <button type="button" className="btn btn-sm btn-secondary" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }
 
