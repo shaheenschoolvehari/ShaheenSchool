@@ -141,6 +141,7 @@ async function ensureTables() {
         ALTER TABLE live_classes ADD COLUMN IF NOT EXISTS provider VARCHAR(20) DEFAULT 'google';
         ALTER TABLE live_classes ADD COLUMN IF NOT EXISTS zoom_meeting_id TEXT;
         ALTER TABLE live_classes ADD COLUMN IF NOT EXISTS host_url TEXT;
+        ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_scopes TEXT;
     `);
 }
 
@@ -179,7 +180,49 @@ function publicSettings(row) {
         zoom_parent_live: !!s.zoom_parent_live,
         google_ready: !!s.calendar_api_enabled && !!s.refresh_token,
         zoom_ready: !!s.zoom_refresh_token,
+        zoom_scopes: s.zoom_scopes || '',
+        zoom_can_create: hasZoomMeetingScope(parseZoomScopes(s.zoom_access_token, s.zoom_scopes)),
     };
+}
+
+function parseZoomScopes(accessToken, scopeStr) {
+    const fromStr = String(scopeStr || '').split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+    try {
+        const part = String(accessToken || '').split('.')[1];
+        if (!part) return fromStr;
+        const json = JSON.parse(Buffer.from(part.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+        const scp = json.scp || json.scope;
+        if (Array.isArray(scp)) return scp.map(String);
+        if (typeof scp === 'string') return scp.split(/[\s,]+/).filter(Boolean);
+    } catch { /* opaque token */ }
+    return fromStr;
+}
+
+function hasZoomMeetingScope(scopes) {
+    return (scopes || []).some((x) => {
+        const s = String(x).toLowerCase();
+        return s === 'meeting:write:meeting'
+            || s === 'meeting:write:meeting:admin'
+            || s === 'meeting:write'
+            || s === 'meeting:write:admin';
+    });
+}
+
+async function zoomRevoke(settings) {
+    if (!settings.zoom_client_id || !settings.zoom_client_secret) return;
+    const token = settings.zoom_access_token || settings.zoom_refresh_token;
+    if (!token) return;
+    try {
+        const basic = Buffer.from(`${settings.zoom_client_id}:${settings.zoom_client_secret}`).toString('base64');
+        await fetch('https://zoom.us/oauth/revoke', {
+            method: 'POST',
+            headers: {
+                Authorization: `Basic ${basic}`,
+                'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: new URLSearchParams({ token }),
+        });
+    } catch { /* ignore */ }
 }
 
 function zoomAppJoin(meetingId, password) {
@@ -284,9 +327,10 @@ async function getZoomAccessToken(settings) {
     const tokenExpiry = new Date(Date.now() + (Number(data.expires_in) || 3500) * 1000);
     await pool.query(
         `UPDATE live_class_settings
-         SET zoom_access_token = $1, zoom_token_expiry = $2, zoom_refresh_token = COALESCE($3, zoom_refresh_token), updated_at = NOW()
+         SET zoom_access_token = $1, zoom_token_expiry = $2, zoom_refresh_token = COALESCE($3, zoom_refresh_token),
+             zoom_scopes = COALESCE($4, zoom_scopes), updated_at = NOW()
          WHERE id = 1`,
-        [data.access_token, tokenExpiry, data.refresh_token || null]
+        [data.access_token, tokenExpiry, data.refresh_token || null, data.scope || null]
     );
     return data.access_token;
 }
@@ -294,6 +338,12 @@ async function getZoomAccessToken(settings) {
 async function createZoomMeeting({ title, startAt, duration, immediate }) {
     const settings = await loadSettings();
     const token = await getZoomAccessToken(settings);
+    const scopes = parseZoomScopes(token, settings.zoom_scopes);
+    if (!hasZoomMeetingScope(scopes)) {
+        throw new Error(
+            'Zoom token has no meeting permission. In Zoom Marketplace open Scopes, add "meeting:write:meeting", Save, then in Zoom go to App Marketplace → Manage → Installed Apps and remove this app. After that Disconnect and Get Access Token again.'
+        );
+    }
     const payload = {
         topic: title.slice(0, 200),
         type: immediate ? 1 : 2,
@@ -311,7 +361,15 @@ async function createZoomMeeting({ title, startAt, duration, immediate }) {
     if (!immediate) {
         payload.start_time = new Date(startAt).toISOString();
     }
-    const res = await fetch('https://api.zoom.us/v2/users/me/meetings', {
+    let userKey = 'me';
+    try {
+        const meRes = await fetch('https://api.zoom.us/v2/users/me', {
+            headers: { Authorization: `Bearer ${token}` },
+        });
+        const me = await meRes.json();
+        if (meRes.ok && (me.id || me.userId)) userKey = encodeURIComponent(me.id || me.userId);
+    } catch { /* use me */ }
+    const res = await fetch(`https://api.zoom.us/v2/users/${userKey}/meetings`, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${token}`,
@@ -321,7 +379,13 @@ async function createZoomMeeting({ title, startAt, duration, immediate }) {
     });
     const data = await res.json();
     if (!res.ok) {
-        throw new Error(data.message || data.reason || 'Could not create Zoom meeting. Check Zoom app scopes and Get Access Token.');
+        const msg = data.message || data.reason || 'Could not create Zoom meeting.';
+        if (/does not contain scopes/i.test(msg)) {
+            throw new Error(
+                'Zoom still has the old token without meeting scopes. Add meeting:write:meeting in Marketplace Scopes, remove the app from https://marketplace.zoom.us/user/installed, then Disconnect and Get Access Token again.'
+            );
+        }
+        throw new Error(msg);
     }
     return {
         joinUrl: data.join_url,
@@ -658,7 +722,6 @@ router.get('/zoom/connect', async (req, res) => {
         url.searchParams.set('client_id', s.zoom_client_id);
         url.searchParams.set('redirect_uri', redirectUri);
         url.searchParams.set('state', state);
-        url.searchParams.set('scope', 'meeting:write:meeting user:read:user user:read:email');
         res.json({ url: url.toString(), redirect_uri: redirectUri });
     } catch (err) {
         console.error('GET /live-classes/zoom/connect', err.message);
@@ -705,12 +768,16 @@ router.get('/zoom/callback', async (req, res) => {
             email = info.email || info.user_email || '';
         } catch { /* optional */ }
         const tokenExpiry = new Date(Date.now() + (Number(tokens.expires_in) || 3500) * 1000);
+        const granted = parseZoomScopes(tokens.access_token, tokens.scope).join(' ');
         await pool.query(
             `UPDATE live_class_settings
-             SET zoom_refresh_token = $1, zoom_access_token = $2, zoom_token_expiry = $3, zoom_email = $4, updated_by = $5, updated_at = NOW()
+             SET zoom_refresh_token = $1, zoom_access_token = $2, zoom_token_expiry = $3, zoom_email = $4, zoom_scopes = $5, updated_by = $6, updated_at = NOW()
              WHERE id = 1`,
-            [tokens.refresh_token || s.zoom_refresh_token || null, tokens.access_token, tokenExpiry, email || null, userId]
+            [tokens.refresh_token || s.zoom_refresh_token || null, tokens.access_token, tokenExpiry, email || null, granted || tokens.scope || null, userId]
         );
+        if (!hasZoomMeetingScope(parseZoomScopes(tokens.access_token, tokens.scope))) {
+            return res.redirect(`${front}/live-classes/settings?zoom=error&msg=${encodeURIComponent('Token generated but meeting:write:meeting is missing. Add that scope in Zoom Marketplace, remove the app from Installed Apps, then Get Access Token again.')}`);
+        }
         res.redirect(`${front}/live-classes/settings?zoom=connected`);
     } catch (err) {
         console.error('GET /live-classes/zoom/callback', err.message);
@@ -725,9 +792,11 @@ router.post('/zoom/disconnect', async (req, res) => {
         if (!hasLive(ctx, 'live.settings') && !isLiveLead(ctx)) {
             return res.status(403).json({ error: 'Forbidden' });
         }
+        const existing = await loadSettings();
+        await zoomRevoke(existing);
         await pool.query(
             `UPDATE live_class_settings
-             SET zoom_refresh_token = NULL, zoom_access_token = NULL, zoom_token_expiry = NULL, zoom_email = NULL, updated_by = $1, updated_at = NOW()
+             SET zoom_refresh_token = NULL, zoom_access_token = NULL, zoom_token_expiry = NULL, zoom_email = NULL, zoom_scopes = NULL, updated_by = $1, updated_at = NOW()
              WHERE id = 1`,
             [ctx.userId]
         );

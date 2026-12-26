@@ -915,6 +915,7 @@ async function runEssentialMigrations() {
             ALTER TABLE live_classes ADD COLUMN IF NOT EXISTS provider VARCHAR(20) DEFAULT 'google';
             ALTER TABLE live_classes ADD COLUMN IF NOT EXISTS zoom_meeting_id TEXT;
             ALTER TABLE live_classes ADD COLUMN IF NOT EXISTS host_url TEXT;
+            ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_scopes TEXT;
 
             INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
             SELECT id, 'live.classes', TRUE, TRUE, FALSE
