@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useParams } from 'next/navigation';
-import { PlanningShell } from '@/components/planning/PlanningShell';
+import '@/components/planning/planning.css';
 
 const PaperEditor = dynamic(() => import('@/components/planning/PaperEditor').then(m => m.PaperEditor), {
     ssr: false,
@@ -13,8 +13,8 @@ export default function EditPaperPage() {
     const params = useParams();
     const id = String(params?.id || '');
     return (
-        <PlanningShell title="Edit paper" subtitle="Save drafts, import Word files, and submit for the school approval chain.">
+        <div className="pln-page container-fluid py-3">
             {id && <PaperEditor documentId={id} />}
-        </PlanningShell>
+        </div>
     );
 }

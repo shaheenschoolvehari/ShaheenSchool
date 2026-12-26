@@ -111,7 +111,7 @@ const PAGE_TREE: Record<string, ModuleDef> = {
     planning: {
         label: 'Planning', icon: 'bi-journal-richtext', color: '#215E61',
         pages: [
-            { key: 'planning.papers', label: 'Test Papers', icon: 'bi-file-earmark-text', desc: 'Create school tests and documents in a Word-like editor' },
+            { key: 'planning.papers', label: 'Test Papers / New Paper', icon: 'bi-file-earmark-text', desc: 'Create school tests and documents in a Word-like editor' },
             { key: 'planning.templates', label: 'Paper Templates', icon: 'bi-file-earmark-richtext', desc: 'Default layouts for tests, exams, worksheets and notices' },
             { key: 'planning.approvals', label: 'Paper Approvals', icon: 'bi-shield-check', desc: 'Coordinator → VP → Principal → Admin review chain' },
             { key: 'planning.print', label: 'Print Papers', icon: 'bi-printer', desc: 'Print published tests and documents' },

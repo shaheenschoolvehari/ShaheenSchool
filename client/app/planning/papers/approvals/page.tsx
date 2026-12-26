@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { PlanningShell } from '@/components/planning/PlanningShell';
 import { STATUS_STYLE, planGet, planSend } from '@/components/planning/api';
@@ -12,6 +12,7 @@ export default function PaperApprovalsPage() {
     const [rows, setRows] = useState<any[]>([]);
     const [reason, setReason] = useState('');
     const [active, setActive] = useState<any>(null);
+    const [q, setQ] = useState('');
 
     const load = async () => {
         if (!user?.id) return;
@@ -21,19 +22,26 @@ export default function PaperApprovalsPage() {
 
     useEffect(() => { load().catch(e => showToast.error(e.message)); }, [user?.id]);
 
+    const visible = useMemo(() => {
+        const term = q.trim().toLowerCase();
+        if (!term) return rows;
+        return rows.filter(r => [r.title, r.class_name, r.created_by_name, r.step_label]
+            .filter(Boolean).some((v: string) => String(v).toLowerCase().includes(term)));
+    }, [rows, q]);
+
     const act = async (id: number, action: 'approve' | 'reject' | 'publish') => {
         if (!user?.id) return;
         try {
             if (action === 'reject') {
                 if (!reason.trim()) { showToast.error('Write why it was rejected'); return; }
                 await planSend(`/planning/documents/${id}/reject`, 'POST', user.id, { reason });
-                showToast.success('Rejected — author has been notified');
+                showToast.success('Rejected. Author has been notified.');
             } else if (action === 'publish') {
                 await planSend(`/planning/documents/${id}/publish`, 'POST', user.id, {});
-                showToast.success('Published — ready to print');
+                showToast.success('Published. Ready to print.');
             } else {
                 await planSend(`/planning/documents/${id}/approve`, 'POST', user.id, { comment: reason });
-                showToast.success('Approved — moved to the next reviewer');
+                showToast.success('Approved. Moved to the next reviewer.');
             }
             setReason('');
             setActive(null);
@@ -44,7 +52,7 @@ export default function PaperApprovalsPage() {
     };
 
     return (
-        <PlanningShell title="Paper approvals" subtitle="Chain: Coordinator → Vice Principal → Principal → Admin. Rejected papers notify the sender to make changes.">
+        <PlanningShell search={q} onSearch={setQ} searchPlaceholder="Search pending papers…">
             <div className="pln-card p-0 overflow-auto">
                 <table className="table mb-0 align-middle">
                     <thead style={{ background: '#f8fafc' }}>
@@ -58,18 +66,18 @@ export default function PaperApprovalsPage() {
                         </tr>
                     </thead>
                     <tbody>
-                        {rows.length === 0 && <tr><td colSpan={6} className="text-center text-muted py-4">Nothing in the approval queue.</td></tr>}
-                        {rows.map(r => {
+                        {visible.length === 0 && <tr><td colSpan={6} className="text-center text-muted py-4">Nothing in the approval queue.</td></tr>}
+                        {visible.map(r => {
                             const st = STATUS_STYLE[r.status] || STATUS_STYLE.draft;
                             return (
                                 <tr key={r.document_id}>
                                     <td className="fw-semibold">{r.title}</td>
-                                    <td>{[r.class_name, r.section_name].filter(Boolean).join(' — ') || '—'}</td>
-                                    <td>{r.step_label || '—'}</td>
+                                    <td>{[r.class_name, r.section_name].filter(Boolean).join(' / ') || '-'}</td>
+                                    <td>{r.step_label || '-'}</td>
                                     <td><span className="pln-chip" style={{ background: st.bg, color: st.color }}>{st.label}</span></td>
                                     <td className="small">{r.created_by_name}</td>
-                                    <td className="text-end">
-                                        <Link href={`/planning/papers/${r.document_id}`} className="btn btn-sm btn-outline-secondary me-1">Review</Link>
+                                    <td className="text-end text-nowrap">
+                                        <Link href={`/planning/papers/${r.document_id}`} className="pln-icon-btn ghost me-1" title="Review"><i className="bi bi-eye" /></Link>
                                         {r.status !== 'approved' && (
                                             <button type="button" className="btn btn-sm pln-btn-teal me-1" onClick={() => act(r.document_id, 'approve')}>Approve</button>
                                         )}
@@ -86,7 +94,7 @@ export default function PaperApprovalsPage() {
             </div>
             {active && (
                 <div className="pln-card mt-3">
-                    <div className="fw-bold mb-2">Reject “{active.title}”</div>
+                    <div className="fw-bold mb-2">Reject "{active.title}"</div>
                     <textarea className="form-control mb-2" rows={3} value={reason} onChange={e => setReason(e.target.value)} placeholder="Tell the author what to change" />
                     <button type="button" className="btn btn-sm btn-danger me-2" onClick={() => act(active.document_id, 'reject')}>Send rejection</button>
                     <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setActive(null)}>Cancel</button>

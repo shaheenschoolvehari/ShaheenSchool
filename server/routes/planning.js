@@ -105,11 +105,15 @@ function docRow(r) {
 }
 
 async function logReview(client, documentId, action, step, comment, actorId) {
-    await client.query(
-        `INSERT INTO planning_document_reviews (document_id, action, step, comment, actor_id)
-         VALUES ($1,$2,$3,$4,$5)`,
-        [documentId, action, step, comment || null, actorId]
-    );
+    try {
+        await client.query(
+            `INSERT INTO planning_document_reviews (document_id, action, step, comment, actor_id)
+             VALUES ($1,$2,$3,$4,$5)`,
+            [documentId, action, step, comment || null, actorId]
+        );
+    } catch (err) {
+        console.error('logReview', err.message);
+    }
 }
 
 function timeToMin(t) {
@@ -185,21 +189,48 @@ router.get('/meta', async (req, res) => {
     try {
         const ctx = await requireActor(req, res);
         if (!ctx) return;
-        const [years, classes, sections, subjects, teachers] = await Promise.all([
+        const classId = intOrNull(req.query.class_id);
+        const sectionId = intOrNull(req.query.section_id);
+        const [years, classes, sections, subjects, teachers, school] = await Promise.all([
             pool.query(`SELECT id, year_name, is_active FROM academic_years ORDER BY is_active DESC, id DESC`),
             pool.query(`SELECT class_id, class_name FROM classes ORDER BY class_id`),
             pool.query(`SELECT section_id, section_name, class_id FROM sections ORDER BY section_name`),
-            pool.query(`SELECT subject_id, subject_name FROM subjects ORDER BY subject_name`),
-            pool.query(`
-                SELECT e.employee_id, e.first_name, e.last_name, e.designation, d.department_name
-                FROM employees e
-                LEFT JOIN departments d ON e.department_id = d.department_id
-                WHERE COALESCE(e.status,'Active') = 'Active'
-                ORDER BY e.first_name, e.last_name
-            `),
+            pool.query(
+                `SELECT sub.subject_id, sub.subject_name, sub.section_id, s.class_id
+                 FROM subjects sub
+                 JOIN sections s ON sub.section_id = s.section_id
+                 WHERE ($1::int IS NULL OR s.class_id = $1)
+                   AND ($2::int IS NULL OR sub.section_id = $2)
+                 ORDER BY sub.subject_name`,
+                [classId, sectionId]
+            ),
+            pool.query(
+                `SELECT DISTINCT e.employee_id, e.first_name, e.last_name, e.designation,
+                        BOOL_OR(COALESCE(tca.is_class_teacher, FALSE)) AS is_class_teacher
+                 FROM employees e
+                 LEFT JOIN teacher_class_assignment tca
+                   ON tca.employee_id = e.employee_id
+                  AND ($1::int IS NULL OR tca.class_id = $1)
+                  AND ($2::int IS NULL OR tca.section_id IS NULL OR tca.section_id = $2)
+                 LEFT JOIN teacher_subject_assignment tsa ON tsa.employee_id = e.employee_id
+                 LEFT JOIN subjects s ON s.subject_id = tsa.subject_id
+                  AND ($2::int IS NULL OR s.section_id = $2)
+                 WHERE COALESCE(e.status,'Active') = 'Active'
+                   AND (
+                        $1::int IS NULL
+                        OR tca.assignment_id IS NOT NULL
+                        OR s.subject_id IS NOT NULL
+                   )
+                 GROUP BY e.employee_id, e.first_name, e.last_name, e.designation
+                 ORDER BY e.first_name, e.last_name`,
+                [classId, sectionId]
+            ),
+            pool.query(`SELECT school_name, logo_url, address, tagline FROM school_settings LIMIT 1`),
         ]);
+        const schoolRow = school.rows[0] || {};
         res.json({
             years: years.rows,
+            active_year: (years.rows || []).find(y => y.is_active) || years.rows[0] || null,
             classes: classes.rows,
             sections: sections.rows,
             subjects: subjects.rows,
@@ -207,6 +238,8 @@ router.get('/meta', async (req, res) => {
                 ...t,
                 full_name: [t.first_name, t.last_name].filter(Boolean).join(' ').trim(),
             })),
+            class_teacher: teachers.rows.find(t => t.is_class_teacher) || null,
+            school: schoolRow,
             steps: STEPS.map(k => ({ key: k, label: STEP_LABEL[k] })),
             actor_step: stepForRole(ctx),
             role_level: ctx.roleLevel,
@@ -483,16 +516,20 @@ router.post('/documents/:id/submit', async (req, res) => {
             [req.params.id]
         );
         await logReview(pool, doc.document_id, 'submit', 'coordinator', req.body?.comment, uid);
-        await notifyPermission('planning.approvals', {
-            type: 'exam_approval',
-            title: 'Paper submitted for approval',
-            message: `${ctx.fullName || 'A staff member'} submitted “${doc.title}” for Coordinator review.`,
-            link: `/planning/papers/approvals`,
-        });
+        try {
+            await notifyPermission('planning.approvals', {
+                type: 'exam_approval',
+                title: 'Paper submitted for approval',
+                message: `${ctx.fullName || 'A staff member'} submitted "${doc.title}" for Coordinator review.`,
+                link: `/planning/papers/approvals`,
+            });
+        } catch (e) {
+            console.error('submit notify', e.message);
+        }
         res.json(docRow(r.rows[0]));
     } catch (err) {
         console.error('POST /planning/documents/:id/submit', err.message);
-        res.status(500).json({ error: 'Server Error' });
+        res.status(500).json({ error: err.message || 'Server Error' });
     }
 });
 
@@ -512,37 +549,35 @@ router.post('/documents/:id/approve', async (req, res) => {
         if (!canApproveStep(ctx, doc.current_step)) {
             return res.status(403).json({ error: `Waiting for ${STEP_LABEL[doc.current_step] || 'the next reviewer'}` });
         }
-        const actorStep = stepForRole(ctx) || doc.current_step;
+        const actorStep = stepForRole(ctx) || doc.current_step || 'coordinator';
         const nxt = nextAfter(actorStep);
         const uid = ctx.userId || ctx.id;
+        const newStatus = nxt.status === 'published' ? 'approved' : nxt.status;
+        const newStep = nxt.status === 'published' ? null : (nxt.current_step || null);
         const r = await pool.query(
             `UPDATE planning_documents
-             SET status = $2, current_step = $3,
-                 published_at = CASE WHEN $2 = 'published' THEN NOW() ELSE published_at END,
-                 updated_at = NOW()
+             SET status = $2, current_step = $3, updated_at = NOW()
              WHERE document_id = $1 RETURNING *`,
-            [req.params.id, nxt.status === 'published' ? 'approved' : nxt.status, nxt.current_step]
+            [req.params.id, newStatus, newStep]
         );
         await logReview(pool, doc.document_id, 'approve', actorStep, req.body?.comment, uid);
-        if (nxt.status === 'published') {
-            await pool.query(
-                `UPDATE planning_documents SET status = 'approved', current_step = 'admin', updated_at = NOW() WHERE document_id = $1`,
-                [req.params.id]
-            );
+        const fresh = r.rows[0];
+        if (fresh && fresh.current_step) {
+            try {
+                await notifyPermission('planning.approvals', {
+                    type: 'exam_approval',
+                    title: `Paper ready for ${STEP_LABEL[fresh.current_step] || 'review'}`,
+                    message: `"${doc.title}" was approved by ${ctx.fullName || 'a reviewer'} and is now with ${STEP_LABEL[fresh.current_step] || 'the next reviewer'}.`,
+                    link: `/planning/papers/approvals`,
+                });
+            } catch (e) {
+                console.error('approve notify', e.message);
+            }
         }
-        const fresh = await pool.query(`SELECT * FROM planning_documents WHERE document_id = $1`, [req.params.id]);
-        if (fresh.rows[0].current_step) {
-            await notifyPermission('planning.approvals', {
-                type: 'exam_approval',
-                title: `Paper ready for ${STEP_LABEL[fresh.rows[0].current_step]}`,
-                message: `“${doc.title}” was approved by ${ctx.fullName || 'a reviewer'} and is now with ${STEP_LABEL[fresh.rows[0].current_step]}.`,
-                link: `/planning/papers/approvals`,
-            });
-        }
-        res.json(docRow(fresh.rows[0]));
+        res.json(docRow(fresh));
     } catch (err) {
         console.error('POST /planning/documents/:id/approve', err.message);
-        res.status(500).json({ error: 'Server Error' });
+        res.status(500).json({ error: err.message || 'Server Error' });
     }
 });
 
@@ -574,14 +609,14 @@ router.post('/documents/:id/publish', async (req, res) => {
             await notifyUser(doc.created_by, {
                 type: 'exam_approval',
                 title: 'Paper published',
-                message: `“${doc.title}” is published and ready to print.`,
+                message: `"${doc.title}" is published and ready to print.`,
                 link: '/planning/papers/print',
             });
         }
         res.json(docRow(r.rows[0]));
     } catch (err) {
         console.error('POST /planning/documents/:id/publish', err.message);
-        res.status(500).json({ error: 'Server Error' });
+        res.status(500).json({ error: err.message || 'Server Error' });
     }
 });
 
@@ -611,8 +646,8 @@ router.post('/documents/:id/reject', async (req, res) => {
         if (doc.created_by) {
             await notifyUser(doc.created_by, {
                 type: 'exam_approval',
-                title: 'Paper rejected — changes needed',
-                message: `“${doc.title}” was rejected by ${ctx.fullName || 'a reviewer'}: ${reason}`,
+                title: 'Paper rejected - changes needed',
+                message: `"${doc.title}" was rejected by ${ctx.fullName || 'a reviewer'}: ${reason}`,
                 link: `/planning/papers/${doc.document_id}`,
             });
         }

@@ -6,6 +6,17 @@ declare module '@tiptap/core' {
             setFontSize: (fontSize: string) => ReturnType;
             unsetFontSize: () => ReturnType;
         };
+        lineHeight: {
+            setLineHeight: (lineHeight: string) => ReturnType;
+            unsetLineHeight: () => ReturnType;
+        };
+        indent: {
+            indent: () => ReturnType;
+            outdent: () => ReturnType;
+        };
+        pageBreak: {
+            setPageBreak: () => ReturnType;
+        };
     }
 }
 

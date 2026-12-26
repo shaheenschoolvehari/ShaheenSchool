@@ -173,9 +173,9 @@ const NAV_GROUPS: NavGroup[] = [
     subs: [{ label: 'Marks Entry', href: '/examination/marks' }, { label: 'Result Card', href: '/examination/result-card' }, { label: 'Marks Sheet', href: '/examination/marks-sheet' }, { label: 'Test Marking', href: '/examination/test-marking' }, { label: 'Marks Approval & Publishing', href: '/examination/approvals' }]
   },
   {
-    key: 'planning', label: 'Planning', icon: 'bi-journal-richtext', href: '/planning', permission: 'planning',
+    key: 'planning', label: 'Planning', icon: 'bi-journal-richtext', href: '/planning/papers', permission: 'planning',
     subs: [
-      { label: 'Overview', href: '/planning' },
+      { label: 'New Paper', href: '/planning/papers/new' },
       { label: 'Test Papers', href: '/planning/papers' },
       { label: 'Paper Approvals', href: '/planning/papers/approvals' },
       { label: 'Print Papers', href: '/planning/papers/print' },
@@ -303,6 +303,7 @@ const SUB_ICON_MAP: Record<string, string> = {
   '/examination/test-marking': 'bi-check2-square',
   '/examination/approvals': 'bi-patch-check-fill',
   '/planning': 'bi-journal-richtext',
+  '/planning/papers/new': 'bi-file-earmark-plus-fill',
   '/planning/papers': 'bi-file-earmark-text-fill',
   '/planning/papers/approvals': 'bi-shield-check',
   '/planning/papers/print': 'bi-printer-fill',
@@ -534,15 +535,19 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
 
   const currentPageLabel = useMemo(() => {
     if (activePath === '/') return 'Dashboard';
+    let best: { label: string; href: string } | null = null;
     for (const g of NAV_GROUPS) {
       if (g.subs) {
-        const sub = g.subs.find(s => activePath === s.href || activePath.startsWith(s.href + '/'));
-        if (sub) return sub.label;
-      } else if (activePath.startsWith(g.href)) {
-        return g.label;
+        for (const s of g.subs) {
+          if (activePath === s.href || activePath.startsWith(s.href + '/')) {
+            if (!best || s.href.length > best.href.length) best = s;
+          }
+        }
+      } else if (g.href && (activePath === g.href || activePath.startsWith(g.href + '/'))) {
+        if (!best || g.href.length > best.href.length) best = { label: g.label, href: g.href };
       }
     }
-    return schoolSettings.tagline || 'School Portal';
+    return best?.label || schoolSettings.tagline || 'School Portal';
   }, [activePath, schoolSettings.tagline]);
 
   const closeMobile = useCallback(() => { if (isMobile) setOpen(false); }, [isMobile]);

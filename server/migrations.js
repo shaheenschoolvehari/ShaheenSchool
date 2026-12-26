@@ -744,6 +744,9 @@ async function runEssentialMigrations() {
             CREATE INDEX IF NOT EXISTS idx_planning_docs_status ON planning_documents(status, current_step);
             CREATE INDEX IF NOT EXISTS idx_planning_docs_class ON planning_documents(class_id, section_id);
             CREATE INDEX IF NOT EXISTS idx_planning_tt_class ON planning_timetables(class_id, section_id, academic_year_id);
+            ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS published_at TIMESTAMP;
+            ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS reject_reason TEXT;
+            ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS current_step VARCHAR(30);
 
             INSERT INTO planning_templates (name, category, description, content_html, is_default)
             SELECT 'Class Test Paper', 'test', 'Standard class test with header, instructions and answer lines',
@@ -768,6 +771,30 @@ async function runEssentialMigrations() {
                    '<h1 style="text-align:center">WORKSHEET</h1><p style="text-align:center"><strong>Subject:</strong> ____________ &nbsp; <strong>Topic:</strong> ____________ &nbsp; <strong>Class:</strong> ____________</p><hr/><p><strong>Name:</strong> ________________ &nbsp; <strong>Date:</strong> ________</p><h3>Fill in the blanks</h3><p>1. ____________________</p><p>2. ____________________</p><h3>Short answers</h3><p>3. ____________________</p><h3>Activity</h3><p>4. ____________________</p>',
                    TRUE
             WHERE NOT EXISTS (SELECT 1 FROM planning_templates WHERE name = 'Worksheet');
+
+            INSERT INTO planning_templates (name, category, description, content_html, is_default)
+            SELECT 'Official Circular', 'circular', 'Administration circular for staff and students',
+                   '<h1 style="text-align:center">CIRCULAR</h1><p style="text-align:center">Circular No: ____________ &nbsp; Date: ____________</p><hr/><p><strong>To:</strong> All Staff / Students / Parents</p><p><strong>Subject:</strong> ________________________________</p><p>This is to inform all concerned that:</p><p>________________________________________________________________</p><p>________________________________________________________________</p><p>Kindly comply accordingly.</p><p>&nbsp;</p><p style="text-align:right">_________________________<br/>Principal</p>',
+                   TRUE
+            WHERE NOT EXISTS (SELECT 1 FROM planning_templates WHERE name = 'Official Circular');
+
+            INSERT INTO planning_templates (name, category, description, content_html, is_default)
+            SELECT 'Parent Notification', 'notice', 'Letter / notification to parents',
+                   '<h1 style="text-align:center">PARENT NOTIFICATION</h1><p>Date: ____________</p><p>Dear Parent / Guardian,</p><p>This is to inform you regarding your child ________________________ of Class ________ Section ________.</p><p>________________________________________________________________</p><p>________________________________________________________________</p><p>Your cooperation is requested.</p><p>&nbsp;</p><p>Regards,</p><p>_________________________<br/>Class Teacher / Coordinator</p>',
+                   TRUE
+            WHERE NOT EXISTS (SELECT 1 FROM planning_templates WHERE name = 'Parent Notification');
+
+            INSERT INTO planning_templates (name, category, description, content_html, is_default)
+            SELECT 'Staff Notification', 'notice', 'Internal staff notification',
+                   '<h1 style="text-align:center">STAFF NOTIFICATION</h1><p style="text-align:center">Date: ____________ &nbsp; Ref: ____________</p><hr/><p><strong>For:</strong> All teaching / non-teaching staff</p><p>Please note the following:</p><p>________________________________________________________________</p><p>________________________________________________________________</p><p>&nbsp;</p><p style="text-align:right">_________________________<br/>Vice Principal / Admin</p>',
+                   TRUE
+            WHERE NOT EXISTS (SELECT 1 FROM planning_templates WHERE name = 'Staff Notification');
+
+            INSERT INTO planning_templates (name, category, description, content_html, is_default)
+            SELECT 'Final Term Examination', 'exam', 'Final term exam paper layout',
+                   '<h1 style="text-align:center">FINAL TERM EXAMINATION</h1><p style="text-align:center">Academic Year ____________</p><p style="text-align:center"><strong>Subject:</strong> ____________ &nbsp; <strong>Class / Section:</strong> ____________</p><p style="text-align:center"><strong>Time allowed:</strong> 3 hours &nbsp; <strong>Total marks:</strong> 100</p><hr/><p><strong>Student name:</strong> ________________ &nbsp; <strong>Roll no:</strong> ________</p><p><strong>Instructions</strong></p><ol><li>Attempt all questions.</li><li>Marks are given against each question.</li><li>Neat work will be given extra credit.</li></ol><h3>Section A (20)</h3><p>Q1. ________________________________</p><h3>Section B (40)</h3><p>Q2. ________________________________</p><h3>Section C (40)</h3><p>Q3. ________________________________</p>',
+                   TRUE
+            WHERE NOT EXISTS (SELECT 1 FROM planning_templates WHERE name = 'Final Term Examination');
 
             INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
             SELECT id, 'planning.papers', TRUE, TRUE, TRUE
