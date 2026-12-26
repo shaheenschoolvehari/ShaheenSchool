@@ -54,8 +54,37 @@ export default function AdmissionFeeReportPage() {
     const [error, setError] = useState('');
     const printRef = useRef<HTMLDivElement>(null);
 
+    const loadReport = async (overrides?: { yearId?: string; fDate?: string; tDate?: string; st?: string }) => {
+        setLoading(true);
+        setError('');
+        try {
+            const yId = overrides?.yearId !== undefined ? overrides.yearId : academicYearId;
+            const fD = overrides?.fDate !== undefined ? overrides.fDate : fromDate;
+            const tD = overrides?.tDate !== undefined ? overrides.tDate : toDate;
+            const st = overrides?.st !== undefined ? overrides.st : status;
+
+            const params = new URLSearchParams();
+            if (yId) params.append('academic_year_id', yId);
+            if (fD) params.append('from_date', fD);
+            if (tD) params.append('to_date', tD);
+            if (st) params.append('status', st);
+
+            const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.com"}/reports/admission-fee?${params}`);
+            if (!res.ok) throw new Error((await res.json()).error || 'Failed to fetch report');
+
+            const data = await res.json();
+            setFees(data.admission_fees || []);
+            setMonthlyStats(data.monthlyStats || []);
+            setSummary(data.summary || { total_admissions: 0, total_billed: 0, total_collected: 0, total_discount: 0, total_pending: 0 });
+        } catch (e: any) {
+            setError(e.message);
+        } finally {
+            setLoading(false);
+        }
+    };
+
     useEffect(() => {
-        // Fetch academic years
+        // Fetch academic years & auto-load initial admission report
         fetch(`${process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.com"}/academic/years`)
             .then(r => r.json())
             .then((data: AcademicYear[]) => {
@@ -63,11 +92,17 @@ export default function AdmissionFeeReportPage() {
                     setYears(data);
                     const active = data.find(y => y.is_active || y.status === 'active') || data[0];
                     if (active) {
-                        setAcademicYearId(String(active.id));
+                        const yId = String(active.id);
+                        let fD = '';
+                        let tD = '';
+                        setAcademicYearId(yId);
                         if (active.start_date && active.end_date) {
-                            setFromDate(active.start_date.slice(0, 10));
-                            setToDate(active.end_date.slice(0, 10));
+                            fD = active.start_date.slice(0, 10);
+                            tD = active.end_date.slice(0, 10);
+                            setFromDate(fD);
+                            setToDate(tD);
                         }
+                        loadReport({ yearId: yId, fDate: fD, tDate: tD });
                     }
                 }
             })
@@ -77,34 +112,25 @@ export default function AdmissionFeeReportPage() {
     const handleYearChange = (id: string) => {
         setAcademicYearId(id);
         const sel = years.find(y => String(y.id) === id);
+        let fD = '';
+        let tD = '';
         if (sel && sel.start_date && sel.end_date) {
-            setFromDate(sel.start_date.slice(0, 10));
-            setToDate(sel.end_date.slice(0, 10));
+            fD = sel.start_date.slice(0, 10);
+            tD = sel.end_date.slice(0, 10);
+            setFromDate(fD);
+            setToDate(tD);
+        } else {
+            setFromDate('');
+            setToDate('');
         }
+        loadReport({ yearId: id, fDate: fD, tDate: tD });
     };
 
-    const loadReport = async () => {
-        setLoading(true);
-        setError('');
-        try {
-            const params = new URLSearchParams();
-            if (academicYearId) params.append('academic_year_id', academicYearId);
-            if (fromDate) params.append('from_date', fromDate);
-            if (toDate) params.append('to_date', toDate);
-            if (status) params.append('status', status);
-
-            const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.com"}/reports/admission-fee?${params}`);
-            if (!res.ok) throw new Error((await res.json()).error || 'Failed to fetch report');
-
-            const data = await res.json();
-            setFees(data.admission_fees);
-            setMonthlyStats(data.monthlyStats);
-            setSummary(data.summary);
-        } catch (e: any) {
-            setError(e.message);
-        } finally {
-            setLoading(false);
-        }
+    const statusMeta = (raw: string) => {
+        const st = (raw || '').trim().toLowerCase();
+        if (st === 'paid') return { cls: 'bg-success', label: 'Paid' };
+        if (st === 'partial') return { cls: 'bg-warning text-dark', label: 'Partial' };
+        return { cls: 'bg-danger', label: raw ? raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase() : 'Unpaid' };
     };
 
     const handlePrint = () => {
@@ -204,7 +230,7 @@ export default function AdmissionFeeReportPage() {
                             </select>
                         </div>
                         <div className="col-12 col-sm-6 col-md-3 d-flex gap-2">
-                            <button className="btn btn-sm fw-bold px-4 flex-grow-1" style={{ background: 'var(--primary-teal)', color: '#fff', height: 34, borderRadius: 10 }} onClick={loadReport} disabled={loading}>
+                            <button className="btn btn-sm fw-bold px-4 flex-grow-1" style={{ background: 'var(--primary-teal)', color: '#fff', height: 34, borderRadius: 10 }} onClick={() => loadReport()} disabled={loading}>
                                 {loading ? <span className="spinner-border spinner-border-sm me-2" /> : <i className="bi bi-search me-2" />}
                                 Generate
                             </button>
@@ -318,9 +344,10 @@ export default function AdmissionFeeReportPage() {
                                                 <td className="text-end text-warning">Rs {Number(f.discount_amount).toLocaleString()}</td>
                                                 <td className="text-end text-danger fw-semibold">Rs {Number(f.remaining_amount).toLocaleString()}</td>
                                                 <td>
-                                                    <span className={`badge bg-${f.status === 'Paid' ? 'success' : f.status === 'Partial' ? 'warning text-dark' : 'danger'}`}>
-                                                        {f.status}
-                                                    </span>
+                                                    {(() => {
+                                                        const sm = statusMeta(f.status);
+                                                        return <span className={`badge ${sm.cls}`}>{sm.label}</span>;
+                                                    })()}
                                                 </td>
                                             </tr>
                                         ))}

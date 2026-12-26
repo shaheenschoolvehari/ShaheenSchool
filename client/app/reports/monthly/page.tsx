@@ -684,6 +684,11 @@ export default function MonthlyReportPage() {
                     </div>
 
                     <div className="d-flex align-items-center gap-2">
+                        {(classId || sectionId) && (
+                            <span className="badge rounded-pill px-2.5 py-1 fw-semibold" style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #bae6fd', fontSize: 10.5 }}>
+                                <i className="bi bi-info-circle me-1" />Includes consolidated family vouchers with siblings in selected class/section
+                            </span>
+                        )}
                         <span className="badge bg-light text-dark border px-2.5 py-1.5 rounded-pill fw-semibold" style={{ fontSize: 11 }}>
                             Showing {filteredFamilies.length} Records
                         </span>
@@ -736,6 +741,11 @@ export default function MonthlyReportPage() {
                                                         <div className="text-muted" style={{ fontSize: 10.5 }}>
                                                             Father: {f.father_name || '—'} {f.father_phone ? `(${f.father_phone})` : ''}
                                                         </div>
+                                                        {f.family_members_summary && (
+                                                            <div style={{ fontSize: 10, color: '#0f766e', marginTop: 2 }}>
+                                                                <i className="bi bi-people me-1" />Family: {f.family_members_summary}
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 </div>
                                             </td>

@@ -138,6 +138,8 @@ type Collective = {
     total_students: number;
     total_families?: number;
     total_covered_students?: number;
+    is_multi_month?: boolean;
+    months_count?: number;
     paid_count: number;
     advanced_count?: number;
     partial_count: number;
@@ -229,7 +231,12 @@ export default function FamilyFeeReportPage() {
     const [filteredSections, setFilteredSections] = useState<Section[]>([]);
     const [feeHeads, setFeeHeads] = useState<FeeHead[]>([]);
 
+    const [periodMode, setPeriodMode] = useState<'single' | 'month_range' | 'date_range'>('single');
     const [month, setMonth] = useState<string>('');
+    const [rangeFromMonth, setRangeFromMonth] = useState<string>('');
+    const [rangeToMonth, setRangeToMonth] = useState<string>('');
+    const [fromDate, setFromDate] = useState<string>('');
+    const [toDate, setToDate] = useState<string>('');
     const [year, setYear] = useState<string>(String(now.getFullYear()));
     const [availableMonths, setAvailableMonths] = useState<AvailableMonth[]>([]);
     const [loadingMonths, setLoadingMonths] = useState<boolean>(true);
@@ -288,7 +295,17 @@ export default function FamilyFeeReportPage() {
                     if (data.months.length > 0) {
                         const currentM = (new Date().getMonth() + 1);
                         const exact = data.months.find((m: AvailableMonth) => m.months.includes(currentM));
-                        setMonth(exact ? exact.value : data.months[data.months.length - 1].value);
+                        const defVal = exact ? exact.value : data.months[data.months.length - 1].value;
+                        setMonth(defVal);
+                        setRangeFromMonth(data.months[0].value);
+                        setRangeToMonth(defVal);
+                        const firstMNum = data.months[0].months[0] || 1;
+                        const lastM = data.months[data.months.length - 1];
+                        const lastMNum = lastM.months[lastM.months.length - 1] || 12;
+                        const yStr = yParam || year;
+                        const endDays = new Date(parseInt(yStr, 10), lastMNum, 0).getDate();
+                        setFromDate(`${yStr}-${String(firstMNum).padStart(2, '0')}-01`);
+                        setToDate(`${yStr}-${String(lastMNum).padStart(2, '0')}-${String(endDays).padStart(2, '0')}`);
                     } else {
                         setMonth('');
                         setSlips([]);
@@ -327,20 +344,55 @@ export default function FamilyFeeReportPage() {
         setFilteredSections(classId ? sections.filter(s => s.class_id === Number(classId)) : sections);
     }, [classId, sections]);
 
+    const selectedMonthRangeParam = useMemo(() => {
+        if (periodMode === 'single') return month;
+        if (periodMode === 'month_range') {
+            if (!rangeFromMonth || !rangeToMonth) return month;
+            const mNums: number[] = [];
+            const idxA = availableMonths.findIndex(m => m.value === rangeFromMonth);
+            const idxB = availableMonths.findIndex(m => m.value === rangeToMonth);
+            if (idxA !== -1 && idxB !== -1) {
+                const startIdx = Math.min(idxA, idxB);
+                const endIdx = Math.max(idxA, idxB);
+                for (let i = startIdx; i <= endIdx; i++) {
+                    availableMonths[i].months.forEach(n => { if (!mNums.includes(n)) mNums.push(n); });
+                }
+            } else {
+                const a = parseInt(rangeFromMonth.split(',')[0], 10);
+                const b = parseInt(rangeToMonth.split(',')[0], 10);
+                for (let n = Math.min(a, b); n <= Math.max(a, b); n++) mNums.push(n);
+            }
+            return mNums.join(',');
+        }
+        return '';
+    }, [periodMode, month, rangeFromMonth, rangeToMonth, availableMonths]);
+
     const loadReport = async () => {
-        if (!month || !year) {
+        if (periodMode === 'date_range') {
+            if (!fromDate || !toDate) {
+                setError('Please select both From Date and To Date');
+                return;
+            }
+        } else if (!selectedMonthRangeParam || !year) {
             setSlips([]); setHeadSummary([]); setCollective(null); setError(''); setLoading(false);
             return;
         }
         setLoading(true); setError('');
         try {
-            const params = new URLSearchParams({ month, year });
+            const params = new URLSearchParams();
+            if (periodMode === 'date_range') {
+                if (fromDate) params.append('from_date', fromDate);
+                if (toDate) params.append('to_date', toDate);
+            } else {
+                params.append('month', selectedMonthRangeParam);
+                params.append('year', year);
+                if (asOfDate && periodMode === 'single') params.append('as_of_date', asOfDate);
+            }
             if (academicYearId) params.append('academic_year_id', academicYearId);
             if (classId) params.append('class_id', classId);
             if (sectionId) params.append('section_id', sectionId);
             if (statusFilter) params.append('status', statusFilter);
             if (headId) params.append('head_id', headId);
-            if (asOfDate) params.append('as_of_date', asOfDate);
 
             const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.com"}/reports/family-fee?${params}`, { cache: 'no-store' });
             if (!res.ok) throw new Error((await res.json()).error || 'Failed to load report');
@@ -509,7 +561,17 @@ export default function FamilyFeeReportPage() {
     }, [filteredStudentRows]);
 
     const currentSelMonth = availableMonths.find(m => m.value === month);
-    const monthLabel = currentSelMonth ? currentSelMonth.label : (month ? `Month ${month}` : 'No Fee Slips');
+    const monthLabel = useMemo(() => {
+        if (periodMode === 'date_range') {
+            return fromDate && toDate ? `${fromDate} to ${toDate}` : 'Custom Date Range';
+        }
+        if (periodMode === 'month_range') {
+            const fLbl = availableMonths.find(m => m.value === rangeFromMonth)?.label || rangeFromMonth;
+            const tLbl = availableMonths.find(m => m.value === rangeToMonth)?.label || rangeToMonth;
+            return fLbl === tLbl ? `${fLbl} ${year}` : `${fLbl} – ${tLbl} ${year}`;
+        }
+        return currentSelMonth ? `${currentSelMonth.label} ${year}` : (month ? `Month ${month} ${year}` : 'No Fee Slips');
+    }, [periodMode, fromDate, toDate, rangeFromMonth, rangeToMonth, currentSelMonth, month, year, availableMonths]);
     const classLabel = classId ? classes.find(c => String(c.class_id) === classId)?.class_name || '' : '';
     const secLabel = sectionId ? filteredSections.find(s => String(s.section_id) === sectionId)?.section_name || '' : '';
     const activeYearName = years.find(y => String(y.id) === academicYearId)?.year_name || years.find(y => y.is_active)?.year_name || '';
@@ -761,7 +823,7 @@ export default function FamilyFeeReportPage() {
                         padding: '14px 22px', borderBottom: '1px solid #f1f5f9',
                         background: 'linear-gradient(135deg, #fafcff 0%, #f8fdf7 100%)'
                     }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
                             <div style={{
                                 width: 28, height: 28, borderRadius: 8, background: 'rgba(254,127,45,0.12)',
                                 display: 'flex', alignItems: 'center', justifyContent: 'center'
@@ -769,6 +831,27 @@ export default function FamilyFeeReportPage() {
                                 <i className="bi bi-funnel-fill" style={{ fontSize: 13, color: BRAND.orange }} />
                             </div>
                             <span style={{ fontWeight: 700, fontSize: 14, color: '#1a2e3b' }}>Report Filters &amp; Controls</span>
+                            <div className="btn-group btn-group-sm ms-sm-2" role="group" style={{ background: '#e2e8f0', padding: 3, borderRadius: 10 }}>
+                                {[
+                                    { id: 'single', label: 'Single Month', icon: 'bi-calendar-event' },
+                                    { id: 'month_range', label: 'Month Range', icon: 'bi-calendar-range' },
+                                    { id: 'date_range', label: 'Custom Date Range', icon: 'bi-calendar3' },
+                                ].map(pm => (
+                                    <button
+                                        key={pm.id}
+                                        type="button"
+                                        className="btn btn-sm fw-bold"
+                                        style={{
+                                            borderRadius: 8, fontSize: 11, padding: '3px 10px', border: 'none',
+                                            background: periodMode === pm.id ? BRAND.teal : 'transparent',
+                                            color: periodMode === pm.id ? '#fff' : '#475569'
+                                        }}
+                                        onClick={() => setPeriodMode(pm.id as 'single' | 'month_range' | 'date_range')}
+                                    >
+                                        <i className={`bi ${pm.icon} me-1`} />{pm.label}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
                         {headId && (
                             <span className="badge bg-warning text-dark px-2.5 py-1 rounded-pill" style={{ fontSize: '11px', fontWeight: 600 }}>
@@ -796,39 +879,103 @@ export default function FamilyFeeReportPage() {
                                     ))}
                                 </select>
                             </div>
-                            <div className="col-6 col-sm-4 col-md-2">
-                                <label className="form-label fw-bold text-muted small mb-1" style={{ fontSize: 10, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-                                    Month <span className="text-danger">*</span>
-                                </label>
-                                <select className="form-select form-select-sm fw-semibold"
-                                    value={month}
-                                    onChange={e => setMonth(e.target.value)}
-                                    disabled={availableMonths.length === 0 || loadingMonths}
-                                    style={{ borderRadius: 10, borderColor: '#cbd5e1' }}>
-                                    {availableMonths.length > 0 ? (
-                                        availableMonths.map(m => (
-                                            <option key={m.value} value={m.value}>{m.label}</option>
-                                        ))
-                                    ) : (
-                                        <option value="">{loadingMonths ? 'Loading...' : 'No Fee Slips'}</option>
-                                    )}
-                                </select>
-                            </div>
-                            <div className="col-6 col-sm-4 col-md-2">
-                                <label className="form-label fw-bold text-muted small mb-1 d-flex justify-content-between" style={{ fontSize: 10, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-                                    <span>As of Date</span>
-                                    {asOfDate && <span className="text-danger" style={{ cursor: 'pointer', fontSize: 9 }} onClick={() => setAsOfDate('')}>Clear</span>}
-                                </label>
-                                <input
-                                    type="date"
-                                    className="form-control form-control-sm"
-                                    value={asOfDate}
-                                    min={dateRange.start}
-                                    max={dateRange.end}
-                                    onChange={e => setAsOfDate(e.target.value)}
-                                    style={{ borderRadius: 10, borderColor: '#cbd5e1' }}
-                                />
-                            </div>
+                            {periodMode === 'single' && (
+                                <>
+                                    <div className="col-6 col-sm-4 col-md-2">
+                                        <label className="form-label fw-bold text-muted small mb-1" style={{ fontSize: 10, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                                            Month <span className="text-danger">*</span>
+                                        </label>
+                                        <select className="form-select form-select-sm fw-semibold"
+                                            value={month}
+                                            onChange={e => setMonth(e.target.value)}
+                                            disabled={availableMonths.length === 0 || loadingMonths}
+                                            style={{ borderRadius: 10, borderColor: '#cbd5e1' }}>
+                                            {availableMonths.length > 0 ? (
+                                                availableMonths.map(m => (
+                                                    <option key={m.value} value={m.value}>{m.label}</option>
+                                                ))
+                                            ) : (
+                                                <option value="">{loadingMonths ? 'Loading...' : 'No Fee Slips'}</option>
+                                            )}
+                                        </select>
+                                    </div>
+                                    <div className="col-6 col-sm-4 col-md-2">
+                                        <label className="form-label fw-bold text-muted small mb-1 d-flex justify-content-between" style={{ fontSize: 10, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                                            <span>As of Date</span>
+                                            {asOfDate && <span className="text-danger" style={{ cursor: 'pointer', fontSize: 9 }} onClick={() => setAsOfDate('')}>Clear</span>}
+                                        </label>
+                                        <input
+                                            type="date"
+                                            className="form-control form-control-sm"
+                                            value={asOfDate}
+                                            min={dateRange.start}
+                                            max={dateRange.end}
+                                            onChange={e => setAsOfDate(e.target.value)}
+                                            style={{ borderRadius: 10, borderColor: '#cbd5e1' }}
+                                        />
+                                    </div>
+                                </>
+                            )}
+                            {periodMode === 'month_range' && (
+                                <>
+                                    <div className="col-6 col-sm-4 col-md-2">
+                                        <label className="form-label fw-bold text-muted small mb-1" style={{ fontSize: 10, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                                            From Month <span className="text-danger">*</span>
+                                        </label>
+                                        <select className="form-select form-select-sm fw-semibold"
+                                            value={rangeFromMonth}
+                                            onChange={e => setRangeFromMonth(e.target.value)}
+                                            disabled={availableMonths.length === 0 || loadingMonths}
+                                            style={{ borderRadius: 10, borderColor: '#cbd5e1' }}>
+                                            {availableMonths.map(m => (
+                                                <option key={m.value} value={m.value}>{m.label}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div className="col-6 col-sm-4 col-md-2">
+                                        <label className="form-label fw-bold text-muted small mb-1" style={{ fontSize: 10, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                                            To Month <span className="text-danger">*</span>
+                                        </label>
+                                        <select className="form-select form-select-sm fw-semibold"
+                                            value={rangeToMonth}
+                                            onChange={e => setRangeToMonth(e.target.value)}
+                                            disabled={availableMonths.length === 0 || loadingMonths}
+                                            style={{ borderRadius: 10, borderColor: '#cbd5e1' }}>
+                                            {availableMonths.map(m => (
+                                                <option key={m.value} value={m.value}>{m.label}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </>
+                            )}
+                            {periodMode === 'date_range' && (
+                                <>
+                                    <div className="col-6 col-sm-4 col-md-2">
+                                        <label className="form-label fw-bold text-muted small mb-1" style={{ fontSize: 10, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                                            From Date <span className="text-danger">*</span>
+                                        </label>
+                                        <input
+                                            type="date"
+                                            className="form-control form-control-sm"
+                                            value={fromDate}
+                                            onChange={e => setFromDate(e.target.value)}
+                                            style={{ borderRadius: 10, borderColor: '#cbd5e1' }}
+                                        />
+                                    </div>
+                                    <div className="col-6 col-sm-4 col-md-2">
+                                        <label className="form-label fw-bold text-muted small mb-1" style={{ fontSize: 10, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                                            To Date <span className="text-danger">*</span>
+                                        </label>
+                                        <input
+                                            type="date"
+                                            className="form-control form-control-sm"
+                                            value={toDate}
+                                            onChange={e => setToDate(e.target.value)}
+                                            style={{ borderRadius: 10, borderColor: '#cbd5e1' }}
+                                        />
+                                    </div>
+                                </>
+                            )}
                             <div className="col-6 col-sm-4 col-md-2">
                                 <label className="form-label fw-bold text-muted small mb-1" style={{ fontSize: 10, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
                                     Fee Head
@@ -930,9 +1077,14 @@ export default function FamilyFeeReportPage() {
                                             <i className="bi bi-pin-angle-fill me-1" />AS OF: {asOfDate}
                                         </span>
                                     )}
+                                    {collective.is_multi_month && (
+                                        <span style={{ background: '#e0f2fe', color: '#0369a1', fontSize: 10, fontWeight: 800, padding: '3px 10px', borderRadius: 20 }}>
+                                            <i className="bi bi-layers-fill me-1" />{collective.months_count} MONTHS (DEDUPLICATED ARREARS)
+                                        </span>
+                                    )}
                                 </div>
                                 <div style={{ fontSize: 17, fontWeight: 800 }}>
-                                    Fee Collection Report {monthLabel} {year} {classLabel && ` | ${classLabel} ${secLabel && '› ' + secLabel}`}
+                                    Fee Collection Report — {monthLabel} {classLabel && ` | ${classLabel} ${secLabel && '› ' + secLabel}`}
                                 </div>
                                 <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.75)', marginTop: 2 }}>
                                     {collective.total_families || slips.length} family vouchers • <strong>{collective.total_covered_students || studentRows.length}</strong> covered students • Recovery Pace: <strong>{collective.collection_rate}%</strong>

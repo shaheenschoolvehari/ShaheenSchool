@@ -27,7 +27,7 @@ type Expense = {
     academic_year_id?: number;
     academic_year_name?: string;
 };
-type CategorySummary = { category: string; total: number; count: number; percentage: number };
+type CategorySummary = { category_id?: number | null; category: string; total: number; count: number; percentage: number };
 
 // Brand Theme Palette matching Executive Dashboard
 const BRAND = {
@@ -189,6 +189,29 @@ export default function ExpenseReportPage() {
             return true;
         });
     }, [expenses, statusFilter, searchKeyword]);
+
+    // Filtered summary stats synced with table status/search filters when active
+    const filteredTotals = useMemo(() => {
+        if (!statusFilter && !searchKeyword.trim()) {
+            return { grand: grandTotal, approved: approvedTotal, pending: pendingTotal, count: expenses.length };
+        }
+        let grand = 0, approved = 0, pending = 0;
+        filteredExpenses.forEach(e => {
+            grand += e.amount;
+            const st = (e.status || '').toLowerCase();
+            if (st === 'approved' || st === 'paid' || st === 'completed') approved += e.amount;
+            else if (st === 'pending') pending += e.amount;
+        });
+        return { grand, approved, pending, count: filteredExpenses.length };
+    }, [filteredExpenses, statusFilter, searchKeyword, grandTotal, approvedTotal, pendingTotal, expenses.length]);
+
+    const handleCategoryRowClick = (c: CategorySummary) => {
+        const nextCatId = c.category_id ? String(c.category_id) : '';
+        if (!nextCatId) return;
+        const toggled = categoryId === nextCatId ? '' : nextCatId;
+        setCategoryId(toggled);
+        loadReport({ catId: toggled });
+    };
 
     const activeYearName = years.find(y => String(y.id) === academicYearId)?.year_name || years.find(y => y.is_active)?.year_name || '';
 
@@ -462,10 +485,10 @@ export default function ExpenseReportPage() {
                 {hasLoadedOnce && (
                     <div className="expense-kpi-grid">
                         {[
-                            { label: 'Total Expenditure', val: fmtPKR(grandTotal), icon: 'bi-cash-coin', accent: BRAND.red, sub: `${expenses.length} Vouchers` },
-                            { label: 'Approved / Paid', val: fmtPKR(approvedTotal), icon: 'bi-check-circle-fill', accent: BRAND.green, sub: 'Disbursed funds' },
-                            { label: 'Pending Approvals', val: fmtPKR(pendingTotal), icon: 'bi-clock-history', accent: BRAND.orange, sub: 'Under review' },
-                            { label: 'Expense Records', val: expenses.length, icon: 'bi-receipt-cutoff', accent: BRAND.teal, sub: `${categorySummary.length} Active Categories` },
+                            { label: 'Total Expenditure', val: fmtPKR(filteredTotals.grand), icon: 'bi-cash-coin', accent: BRAND.red, sub: `${filteredTotals.count} Vouchers` },
+                            { label: 'Approved / Paid', val: fmtPKR(filteredTotals.approved), icon: 'bi-check-circle-fill', accent: BRAND.green, sub: 'Disbursed funds' },
+                            { label: 'Pending Approvals', val: fmtPKR(filteredTotals.pending), icon: 'bi-clock-history', accent: BRAND.orange, sub: 'Under review' },
+                            { label: 'Expense Records', val: filteredTotals.count, icon: 'bi-receipt-cutoff', accent: BRAND.teal, sub: `${categorySummary.length} Active Categories` },
                             { label: 'Top Spend Category', val: categorySummary[0]?.category || 'None', icon: 'bi-award-fill', accent: BRAND.indigo, sub: categorySummary[0] ? `${categorySummary[0].percentage}% of total` : '—' }
                         ].map(card => (
                             <div key={card.label} style={{
@@ -647,11 +670,22 @@ export default function ExpenseReportPage() {
                                                     </tr>
                                                 </thead>
                                                 <tbody>
-                                                    {categorySummary.map((c, idx) => (
-                                                        <tr key={c.category} style={{ cursor: 'pointer' }}>
+                                                    {categorySummary.map((c, idx) => {
+                                                        const isSelected = Boolean(c.category_id && String(c.category_id) === categoryId);
+                                                        return (
+                                                        <tr
+                                                            key={c.category}
+                                                            onClick={() => handleCategoryRowClick(c)}
+                                                            style={{
+                                                                cursor: c.category_id ? 'pointer' : 'default',
+                                                                background: isSelected ? '#fef3c7' : undefined
+                                                            }}
+                                                            title={c.category_id ? (isSelected ? 'Click to clear category filter' : `Click to filter by ${c.category}`) : ''}
+                                                        >
                                                             <td style={{ padding: '10px 14px', fontWeight: 600 }}>
                                                                 <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: CHART_PALETTE[idx % CHART_PALETTE.length], marginRight: 8 }} />
                                                                 {c.category}
+                                                                {isSelected && <span className="badge bg-warning text-dark ms-2" style={{ fontSize: 9 }}>Active</span>}
                                                             </td>
                                                             <td style={{ padding: '10px 14px', textAlign: 'center', color: '#64748b' }}>{c.count}</td>
                                                             <td style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 700, color: BRAND.red }}>{fmtPKR(c.total)}</td>
@@ -669,7 +703,8 @@ export default function ExpenseReportPage() {
                                                                 </div>
                                                             </td>
                                                         </tr>
-                                                    ))}
+                                                        );
+                                                    })}
                                                 </tbody>
                                             </table>
                                         </div>
