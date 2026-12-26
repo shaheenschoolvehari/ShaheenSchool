@@ -141,6 +141,37 @@
 .lc-field { margin-bottom: 14px; }
 .lc-field label { display: block; font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 6px; }
 
+.lc-switch {
+    width: 44px; height: 24px; border-radius: 999px; border: 0; padding: 2px;
+    background: #cbd5e1; cursor: pointer; position: relative; flex-shrink: 0;
+}
+.lc-switch.on { background: #215E61; }
+.lc-switch span {
+    display: block; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+    transform: translateX(0); transition: transform .15s ease;
+}
+.lc-switch.on span { transform: translateX(20px); }
+.lc-zoom-grid {
+    display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 24px; align-items: start;
+}
+.lc-zoom-side { text-align: center; }
+.lc-info { background: #e8f4fc; color: #0369a1; border-radius: 10px; padding: 10px 12px; font-size: 13px; font-weight: 600; margin-bottom: 14px; }
+.lc-provider {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+}
+.lc-provider button {
+    border: 2px solid #e5e7eb; background: #fff; border-radius: 12px; padding: 14px 12px;
+    cursor: pointer; text-align: left; color: #233D4D;
+}
+.lc-provider button.on { border-color: #215E61; background: #f0f7f6; }
+.lc-provider button:disabled { opacity: .45; cursor: not-allowed; }
+.lc-provider strong { display: block; font-size: 0.95rem; }
+.lc-provider small { color: #64748b; font-size: 12px; }
+
+@media (max-width: 860px) {
+    .lc-zoom-grid, .lc-provider { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 860px) {
     .lc-stats { grid-template-columns: 1fr 1fr; }
     .lc-row { grid-template-columns: 1fr; gap: 6px; }

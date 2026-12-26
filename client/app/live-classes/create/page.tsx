@@ -13,7 +13,13 @@ type Meta = {
     subjects: { subject_id: number; subject_name: string; section_id: number; class_id: number }[];
     teachers: { employee_id: number; full_name: string; designation?: string }[];
     lead: boolean;
-    settings: { calendar_api_enabled: boolean; google_connected: boolean };
+    settings: {
+        calendar_api_enabled?: boolean;
+        google_connected?: boolean;
+        google_ready?: boolean;
+        zoom_ready?: boolean;
+        zoom_connected?: boolean;
+    };
 };
 
 function CreateInner() {
@@ -31,12 +37,18 @@ function CreateInner() {
         launch_mode: 'immediate' as 'immediate' | 'scheduled',
         start_at: toLocalInput(new Date(Date.now() + 60 * 60 * 1000)),
         duration_minutes: '40',
+        provider: 'google' as 'google' | 'zoom',
     });
 
     useEffect(() => {
         if (!user?.id) return;
         liveGet<Meta>('/live-classes/meta', user.id)
-            .then(setMeta)
+            .then((data) => {
+                setMeta(data);
+                const g = !!(data.settings?.google_ready ?? (data.settings?.calendar_api_enabled && data.settings?.google_connected));
+                const z = !!(data.settings?.zoom_ready ?? data.settings?.zoom_connected);
+                if (!g && z) setForm(prev => ({ ...prev, provider: 'zoom' }));
+            })
             .catch((e) => showToast.error(e.message))
             .finally(() => setLoading(false));
     }, [user?.id]);
@@ -50,7 +62,9 @@ function CreateInner() {
         [meta, form.section_id]
     );
 
-    const ready = !!meta?.settings?.calendar_api_enabled && !!meta?.settings?.google_connected;
+    const googleReady = !!(meta?.settings?.google_ready ?? (meta?.settings?.calendar_api_enabled && meta?.settings?.google_connected));
+    const zoomReady = !!(meta?.settings?.zoom_ready ?? meta?.settings?.zoom_connected);
+    const ready = form.provider === 'zoom' ? zoomReady : googleReady;
 
     const submit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -74,6 +88,7 @@ function CreateInner() {
                 launch_mode: form.launch_mode,
                 start_at: form.launch_mode === 'scheduled' ? new Date(form.start_at).toISOString() : undefined,
                 duration_minutes: Number(form.duration_minutes),
+                provider: form.provider,
             });
             setCreated(row);
             showToast.success(row.status === 'live' ? 'Class launched' : 'Class scheduled');
@@ -93,26 +108,26 @@ function CreateInner() {
             <div className="lc-form-head">
                 <div>
                     <h2>Create live class</h2>
-                    <p>Launch Google Meet for your assigned class, section and subject — now or on a schedule.</p>
+                    <p>Launch Google Meet or Zoom for your assigned class, section and subject — now or on a schedule.</p>
                 </div>
                 <Link href="/live-classes" className="lc-btn ghost">Class list</Link>
             </div>
 
-            {!ready && (
+            {!googleReady && !zoomReady && (
                 <div className="lc-banner">
-                    <h4>Google Meet is not ready</h4>
-                    <p className="mb-2 lc-hint">Enable Google Calendar API and connect the school Google account in Online Class Settings before launching.</p>
+                    <h4>No platform is connected</h4>
+                    <p className="mb-2 lc-hint">Connect Google Meet or Zoom in Online Class Settings before launching.</p>
                     {meta?.lead ? (
                         <Link href="/live-classes/settings" className="lc-btn teal">Open settings</Link>
                     ) : (
-                        <p className="mb-0 lc-hint">Ask a coordinator or admin to connect Google in Online Class Settings.</p>
+                        <p className="mb-0 lc-hint">Ask a coordinator or admin to connect Google or Zoom in Online Class Settings.</p>
                     )}
                 </div>
             )}
 
             {created && created.meet_url && (
                 <div className="lc-banner">
-                    <h4>{created.status === 'live' ? 'Class is live' : 'Meet link ready'}</h4>
+                    <h4>{created.status === 'live' ? 'Class is live' : `${created.provider === 'zoom' ? 'Zoom' : 'Meet'} link ready`}</h4>
                     <div className="lc-linkbox">
                         <a href={created.meet_url} target="_blank" rel="noreferrer">{created.meet_url}</a>
                         <button type="button" className="lc-copy" title="Copy link" onClick={async () => {
@@ -123,7 +138,9 @@ function CreateInner() {
                         </button>
                     </div>
                     <div className="d-flex gap-2 mt-3 flex-wrap">
-                        <a className="lc-btn orange" href={created.meet_url} target="_blank" rel="noreferrer">Join Meet</a>
+                        <a className="lc-btn orange" href={created.host_url || created.meet_url} target="_blank" rel="noreferrer">
+                            {created.provider === 'zoom' ? 'Start Zoom' : 'Join Meet'}
+                        </a>
                         <Link className="lc-btn ghost" href="/live-classes">Go to class list</Link>
                         <button type="button" className="lc-btn teal" onClick={() => setCreated(null)}>Create another</button>
                     </div>
@@ -137,6 +154,19 @@ function CreateInner() {
                         <h3>Class details</h3>
                     </div>
                     <div className="lc-card-b">
+                        <div className="mb-3">
+                            <label className="form-label fw-semibold">Platform</label>
+                            <div className="lc-provider">
+                                <button type="button" className={form.provider === 'google' ? 'on' : ''} disabled={!googleReady && zoomReady} onClick={() => setForm({ ...form, provider: 'google' })}>
+                                    <strong>Google Meet</strong>
+                                    <small>{googleReady ? 'Connected' : 'Not connected in Settings'}</small>
+                                </button>
+                                <button type="button" className={form.provider === 'zoom' ? 'on' : ''} disabled={!zoomReady && googleReady} onClick={() => setForm({ ...form, provider: 'zoom' })}>
+                                    <strong>Zoom</strong>
+                                    <small>{zoomReady ? 'Access token ready' : 'Get Access Token in Settings'}</small>
+                                </button>
+                            </div>
+                        </div>
                         <div className="lc-grid-3 mb-3">
                             <div>
                                 <label className="form-label fw-semibold">Class</label>
@@ -212,7 +242,7 @@ function CreateInner() {
                 <div className="lc-actions">
                     <Link href="/live-classes" className="lc-btn ghost">Cancel</Link>
                     <button type="submit" className="lc-btn orange" disabled={saving || !ready}>
-                        {saving ? 'Creating Meet…' : form.launch_mode === 'immediate' ? 'Launch now' : 'Schedule class'}
+                        {saving ? 'Creating class…' : form.launch_mode === 'immediate' ? 'Launch now' : 'Schedule class'}
                     </button>
                 </div>
             </form>

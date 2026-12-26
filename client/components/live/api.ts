@@ -83,7 +83,10 @@ export type LiveSession = {
     start_at: string;
     end_at?: string;
     duration_minutes?: number;
+    provider?: 'google' | 'zoom' | string;
     meet_url?: string | null;
+    host_url?: string | null;
+    zoom_meeting_id?: string | null;
     closing_remarks?: string | null;
     syllabus_covered?: string | null;
     class_strength?: number | null;

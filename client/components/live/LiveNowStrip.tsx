@@ -42,11 +42,12 @@ export function LiveNowStrip() {
                                 <div style={{ fontWeight: 700, color: '#233D4D', fontSize: 13 }}>{r.title}</div>
                                 <div style={{ fontSize: 12, color: '#64748b' }}>{r.class_name} {r.section_name} · {fmtWhen(r.start_at)}</div>
                             </div>
-                            {r.meet_url && (
-                                <div style={{ display: 'flex', gap: 6 }}>
-                                    <a href={r.meet_url} target="_blank" rel="noreferrer" className="btn btn-sm" style={{ background: '#FE7F2D', color: '#fff', fontWeight: 700, borderRadius: 8 }}>Join</a>
+                            {(r.meet_url || r.host_url) && (
+                                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                                    <span style={{ fontSize: 11, fontWeight: 800, color: r.provider === 'zoom' ? '#2D8CFF' : '#215E61' }}>{r.provider === 'zoom' ? 'Zoom' : 'Meet'}</span>
+                                    <a href={r.host_url || r.meet_url || '#'} target="_blank" rel="noreferrer" className="btn btn-sm" style={{ background: '#FE7F2D', color: '#fff', fontWeight: 700, borderRadius: 8 }}>Join</a>
                                     <button type="button" className="btn btn-sm btn-light" title="Copy link" onClick={async () => {
-                                        await copyText(r.meet_url || '');
+                                        await copyText(r.meet_url || r.host_url || '');
                                         showToast.success('Link copied');
                                     }}><i className="bi bi-clipboard" /></button>
                                 </div>

@@ -200,14 +200,15 @@ function ListInner() {
                                 <th>Teacher</th>
                                 <th>When</th>
                                 <th>Status</th>
-                                <th>Meet</th>
+                                <th>Platform</th>
+                                <th>Link</th>
                                 <th>Attendance</th>
                                 <th />
                             </tr>
                         </thead>
                         <tbody>
                             {visible.length === 0 && (
-                                <tr><td colSpan={8} className="text-center text-muted py-4">No live classes in this range.</td></tr>
+                                <tr><td colSpan={9} className="text-center text-muted py-4">No live classes in this range.</td></tr>
                             )}
                             {visible.map(r => {
                                 const st = LIVE_STATUS[r.status] || LIVE_STATUS.scheduled;
@@ -224,11 +225,17 @@ function ListInner() {
                                             <span className="pln-chip" style={{ background: st.bg, color: st.color }}>{st.label}</span>
                                         </td>
                                         <td>
-                                            {r.meet_url ? (
+                                            <span className="pln-chip" style={{
+                                                background: r.provider === 'zoom' ? '#e8f1ff' : '#ecfeff',
+                                                color: r.provider === 'zoom' ? '#2D8CFF' : '#215E61',
+                                            }}>{r.provider === 'zoom' ? 'Zoom' : 'Meet'}</span>
+                                        </td>
+                                        <td>
+                                            {r.meet_url || r.host_url ? (
                                                 <div className="d-flex align-items-center gap-1">
-                                                    <a href={r.meet_url} target="_blank" rel="noreferrer" className="lc-copy" title="Join"><i className="bi bi-box-arrow-up-right" /></a>
-                                                    <button className="lc-copy" title="Copy link" onClick={async () => {
-                                                        await copyText(r.meet_url || '');
+                                                    <a href={r.host_url || r.meet_url || '#'} target="_blank" rel="noreferrer" className="lc-copy" title="Join as host"><i className="bi bi-box-arrow-up-right" /></a>
+                                                    <button className="lc-copy" title="Copy student link" onClick={async () => {
+                                                        await copyText(r.meet_url || r.host_url || '');
                                                         showToast.success('Link copied');
                                                     }}><i className="bi bi-clipboard" /></button>
                                                 </div>
