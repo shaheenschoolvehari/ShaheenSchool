@@ -921,6 +921,12 @@ async function runEssentialMigrations() {
             FROM app_roles
             WHERE role_level >= 75 OR LOWER(role_name) LIKE '%admin%' OR LOWER(role_name) LIKE '%principal%' OR LOWER(role_name) LIKE '%coordinator%'
             ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT role_id, 'reports.defaulters', can_read, can_write, can_delete
+            FROM role_permissions
+            WHERE module_name = 'reports.family-fee'
+            ON CONFLICT (role_id, module_name) DO NOTHING;
         `);
 
         const { syncAllSequences } = require('./utils/sequenceSync');

@@ -220,7 +220,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     key: 'reports', label: 'Reports', icon: 'bi-bar-chart-fill', href: '/reports/monthly', permission: 'reports',
-    subs: [{ label: 'Monthly Report', href: '/reports/monthly' }, { label: 'Student Report', href: '/reports/students' }, { label: 'Results Report', href: '/reports/results' }, { label: 'Expense Report', href: '/reports/expenses' }, { label: 'Family Fee Report', href: '/reports/family-fee' }, { label: 'Admission Report', href: '/reports/admission' }]
+    subs: [{ label: 'Monthly Report', href: '/reports/monthly' }, { label: 'Student Report', href: '/reports/students' }, { label: 'Results Report', href: '/reports/results' }, { label: 'Expense Report', href: '/reports/expenses' }, { label: 'Family Fee Report', href: '/reports/family-fee' }, { label: 'Defaulters Report', href: '/reports/defaulters' }, { label: 'Admission Report', href: '/reports/admission' }]
   },
   {
     key: 'settings', label: 'Settings', icon: 'bi-gear-fill', href: '/settings', permission: 'settings',
@@ -285,6 +285,7 @@ const NAV_PERMISSION_MAP: Record<string, string> = {
   '/reports/results': 'reports.results',
   '/reports/expenses': 'reports.expenses',
   '/reports/family-fee': 'reports.family-fee',
+  '/reports/defaulters': 'reports.defaulters',
   '/reports/admission': 'reports.admission',
   '/settings/general': 'settings.general',
   '/settings/academic': 'settings.academic',
@@ -348,6 +349,7 @@ const SUB_ICON_MAP: Record<string, string> = {
   '/reports/results': 'bi-trophy-fill',
   '/reports/expenses': 'bi-pie-chart-fill',
   '/reports/family-fee': 'bi-journal-text',
+  '/reports/defaulters': 'bi-exclamation-diamond-fill',
   '/reports/admission': 'bi-bar-chart-steps',
   '/settings/general': 'bi-building-gear',
   '/settings/academic': 'bi-calendar-range-fill',

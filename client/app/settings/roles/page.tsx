@@ -183,6 +183,7 @@ const PAGE_TREE: Record<string, ModuleDef> = {
             { key: 'reports.results', label: 'Result Reports', icon: 'bi-bar-chart-steps', desc: 'Exam result reports' },
             { key: 'reports.expenses', label: 'Expense Reports', icon: 'bi-graph-down', desc: 'Financial expense summaries' },
             { key: 'reports.family-fee', label: 'Family Fee Reports', icon: 'bi-people-fill', desc: 'Family fee summary reports' },
+            { key: 'reports.defaulters', label: 'Defaulters Report', icon: 'bi-exclamation-diamond-fill', desc: 'Fee defaulters by month or custom date range with printable remarks column' },
             { key: 'reports.admission', label: 'Admission Reports', icon: 'bi-person-badge-fill', desc: 'New admissions & fee collection reports' },
         ],
     },
