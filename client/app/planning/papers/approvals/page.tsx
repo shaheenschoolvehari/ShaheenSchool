@@ -17,7 +17,7 @@ export default function PaperApprovalsPage() {
     const load = async () => {
         if (!user?.id) return;
         const all = await planGet<any[]>('/planning/documents', user.id);
-        setRows(all.filter(d => ['submitted', 'in_review', 'approved'].includes(d.status)));
+        setRows(all.filter(d => ['submitted', 'in_review', 'approved', 'published'].includes(d.status)));
     };
 
     useEffect(() => { load().catch(e => showToast.error(e.message)); }, [user?.id]);
@@ -78,13 +78,15 @@ export default function PaperApprovalsPage() {
                                     <td className="small">{r.created_by_name}</td>
                                     <td className="text-end text-nowrap">
                                         <Link href={`/planning/papers/${r.document_id}`} className="pln-icon-btn ghost me-1" title="Review"><i className="bi bi-eye" /></Link>
-                                        {r.status !== 'approved' && (
+                                        {r.status !== 'approved' && r.status !== 'published' && (
                                             <button type="button" className="btn btn-sm pln-btn-teal me-1" onClick={() => act(r.document_id, 'approve')}>Approve</button>
                                         )}
                                         {r.status === 'approved' && (
                                             <button type="button" className="btn btn-sm pln-btn-teal me-1" onClick={() => act(r.document_id, 'publish')}>Publish</button>
                                         )}
-                                        <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setActive(r)}>Reject</button>
+                                        <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setActive(r)}>
+                                            {r.status === 'published' ? 'Send back' : 'Reject'}
+                                        </button>
                                     </td>
                                 </tr>
                             );

@@ -1,5 +1,10 @@
 export const PLAN_API = process.env.NEXT_PUBLIC_API_URL || 'https://shaheenschool.onrender.com';
 
+export function isPlanningLead(user: { role_name?: string } | null | undefined) {
+    const n = String(user?.role_name || '').toLowerCase();
+    return n.includes('admin') || n.includes('principal') || n.includes('vice') || n.includes('coordinator');
+}
+
 export function planUrl(path: string, userId?: number | string, extra?: Record<string, string | number | undefined>) {
     const q = new URLSearchParams();
     if (userId) q.set('user_id', String(userId));

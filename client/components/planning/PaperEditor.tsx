@@ -64,7 +64,7 @@ import {
 import 'ckeditor5/ckeditor5.css';
 import { useAuth } from '@/contexts/AuthContext';
 import { showToast } from '@/utils/toastHelper';
-import { PLAN_API, STATUS_STYLE, downloadBlob, exportHtmlAsDoc, planGet, planSend, planUrl } from './api';
+import { PLAN_API, STATUS_STYLE, downloadBlob, exportHtmlAsDoc, isPlanningLead, planGet, planSend, planUrl } from './api';
 import './planning.css';
 
 type CkEditor = {
@@ -74,8 +74,15 @@ type CkEditor = {
     enableReadOnlyMode: (lockId: string) => void;
     disableReadOnlyMode: (lockId: string) => void;
     plugins: { get: (name: string) => any };
+    commands: { get: (name: string) => { value?: unknown } };
+    editing: { view: { focus: () => void } };
+    model: { document: { selection: { on: (ev: string, fn: () => void) => void; off: (ev: string, fn: () => void) => void; getSelectedElement: () => any } } };
     ui: { view: { toolbar: { element: HTMLElement }; menuBarView?: { element: HTMLElement } } };
 };
+
+const CLASS_PAPER_TYPES = new Set(['test', 'exam', 'worksheet']);
+
+type ImgSel = { kind: 'imageBlock' | 'imageInline'; width: string; alt: string; style: string; caption: boolean };
 
 class PlanningUploadAdapter {
     constructor(private loader: { file: Promise<File> }, private userId?: number | string) {}
@@ -241,13 +248,34 @@ function editorConfig(userId?: number | string) {
             resizeOptions: [
                 { name: 'resizeImage:original', label: 'Original', value: null },
                 { name: 'resizeImage:25', label: '25%', value: '25' },
+                { name: 'resizeImage:40', label: '40%', value: '40' },
                 { name: 'resizeImage:50', label: '50%', value: '50' },
                 { name: 'resizeImage:75', label: '75%', value: '75' },
+                { name: 'resizeImage:100', label: '100%', value: '100' },
             ],
+            styles: {
+                options: [
+                    'inline',
+                    'alignLeft',
+                    'alignCenter',
+                    'alignRight',
+                    'alignBlockLeft',
+                    'alignBlockRight',
+                    'block',
+                    'side',
+                ],
+            },
             toolbar: [
                 'imageStyle:inline',
-                'imageStyle:wrapText',
-                'imageStyle:breakText',
+                '|',
+                'imageStyle:alignLeft',
+                'imageStyle:alignCenter',
+                'imageStyle:alignRight',
+                '|',
+                'imageStyle:alignBlockLeft',
+                'imageStyle:block',
+                'imageStyle:alignBlockRight',
+                'imageStyle:side',
                 '|',
                 'toggleImageCaption',
                 'imageTextAlternative',
@@ -283,10 +311,20 @@ function editorConfig(userId?: number | string) {
             },
         },
         htmlSupport: {
-            allow: [{ name: /.*/, attributes: true, classes: true, styles: true }],
+            allow: [{ name: /^(?!img$).*/, attributes: true, classes: true, styles: true }],
+            allowEmpty: ['span', 'i', 'b', 'strong', 'em', 'a'],
         },
         placeholder: 'Start typing, paste from Word, or import a .docx file…',
-        ui: { viewportOffset: { top: 132, bottom: 0 } },
+        ui: {
+            viewportOffset: { top: 132, bottom: 0 },
+            poweredBy: {
+                position: 'border',
+                side: 'right',
+                label: null,
+                verticalOffset: 0,
+                horizontalOffset: 0,
+            },
+        },
     };
 }
 
@@ -307,8 +345,10 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
     const toolbarRef = useRef<HTMLDivElement>(null);
     const menuBarRef = useRef<HTMLDivElement>(null);
     const fileDoc = useRef<HTMLInputElement>(null);
+    const fileImg = useRef<HTMLInputElement>(null);
     const [detailsOpen, setDetailsOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth > 1100));
     const [fileMenu, setFileMenu] = useState(false);
+    const [imgSel, setImgSel] = useState<ImgSel | null>(null);
     const [meta, setMeta] = useState<any>({ classes: [], sections: [], subjects: [], years: [], templates: [] });
     const [saving, setSaving] = useState(false);
     const [words, setWords] = useState(0);
@@ -324,13 +364,15 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
     const config = useMemo(() => editorConfig(user?.id), [user?.id]);
 
     const applyHtml = useCallback((html: string) => {
+        const raw = html && html.trim() ? html : '<p></p>';
         const ed = editorRef.current;
-        if (ed) ed.setData(html || '<p></p>');
-        else pendingHtml.current = html || '<p></p>';
+        if (ed) ed.setData(raw);
+        else pendingHtml.current = raw;
     }, []);
 
     const html = () => editorRef.current?.getData() || pendingHtml.current || '';
-    const locked = paper.status === 'published';
+    const lead = isPlanningLead(user);
+    const locked = paper.status === 'published' && !lead;
 
     const load = useCallback(async () => {
         if (!user?.id) return;
@@ -435,19 +477,28 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
         } catch (e: any) { showToast.error(e.message); }
     };
 
+    const sendBack = async () => {
+        const id = paper.document_id || documentId;
+        if (!user?.id || !id) return;
+        const reason = window.prompt('Reason for sending this back to the author', comment) ?? '';
+        if (!reason.trim()) return;
+        try {
+            const next = await planSend(`/planning/documents/${id}/reject`, 'POST', user.id, { reason: reason.trim() });
+            setPaper((p: any) => ({ ...p, ...next }));
+            showToast.success('Sent back. The author can edit it again.');
+        } catch (e: any) { showToast.error(e.message); }
+    };
+
     const importDocx = async (file: File) => {
         try {
-            const mammothMod: any = await import('mammoth');
-            const mammoth = mammothMod.default || mammothMod;
-            const buf = await file.arrayBuffer();
-            const result = await mammoth.convertToHtml({ arrayBuffer: buf });
-            applyHtml(result.value || '<p></p>');
+            const { docxFileToHtml } = await import('./docxToHtml');
+            applyHtml(await docxFileToHtml(file));
             if (!paper.title || paper.title === 'Untitled paper') {
                 setPaper((p: any) => ({ ...p, title: file.name.replace(/\.(docx?|DOCX?)$/i, '') }));
             }
-            showToast.success('Document imported');
+            showToast.success('Document imported with original formatting');
         } catch {
-            showToast.error('Could not import this file. Use .docx');
+            showToast.error('Could not import this file. Use a .docx from Word or Google Docs.');
         }
     };
 
@@ -472,6 +523,30 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
             pendingHtml.current = null;
         }
         if (locked) editor.enableReadOnlyMode('published');
+        const syncImage = () => {
+            try {
+                const el = editor.model.document.selection.getSelectedElement();
+                const name = el?.name;
+                if (name === 'imageBlock' || name === 'imageInline') {
+                    const captionCmd = editor.commands.get('toggleImageCaption');
+                    setImgSel({
+                        kind: name,
+                        width: String(el.getAttribute('width') || el.getAttribute('resizedWidth') || ''),
+                        alt: String(el.getAttribute('alt') || ''),
+                        style: String(el.getAttribute('imageStyle') || (name === 'imageInline' ? 'inline' : 'block')),
+                        caption: !!captionCmd?.value,
+                    });
+                    setDetailsOpen(true);
+                } else {
+                    setImgSel(null);
+                }
+            } catch {
+                setImgSel(null);
+            }
+        };
+        editor.model.document.selection.on('change:range', syncImage);
+        editor.model.document.selection.on('change:attribute', syncImage);
+        syncImage();
         try {
             const wc = editor.plugins.get('WordCount');
             setWords(wc.words || 0);
@@ -483,6 +558,34 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
         } catch { /* WordCount optional */ }
     };
 
+    const runImg = (command: string, args?: object) => {
+        const ed = editorRef.current;
+        if (!ed || locked) return;
+        ed.execute(command, args);
+        ed.editing.view.focus();
+    };
+
+    const replaceImage = async (file: File) => {
+        const ed = editorRef.current;
+        if (!ed || locked) return;
+        try {
+            const fd = new FormData();
+            fd.append('file', file);
+            if (user?.id) fd.append('user_id', String(user.id));
+            const res = await fetch(planUrl('/planning/upload', user?.id), { method: 'POST', body: fd });
+            const data = await res.json();
+            const src = data.url ? `${PLAN_API}${data.url}` : await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result));
+                reader.onerror = () => reject(new Error('Could not read image'));
+                reader.readAsDataURL(file);
+            });
+            ed.execute('insertImage', { source: src });
+        } catch {
+            showToast.error('Could not replace image');
+        }
+    };
+
     const st = STATUS_STYLE[paper.status] || STATUS_STYLE.draft;
     const sections = (meta.sections || []).filter((s: any) => !paper.class_id || String(s.class_id) === String(paper.class_id));
     const subjects = (meta.subjects || []).filter((s: any) => {
@@ -491,6 +594,7 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
         return true;
     });
     const pad = `${page.margin}mm`;
+    const needsClass = CLASS_PAPER_TYPES.has(paper.paper_type);
     const className = (meta.classes || []).find((c: any) => String(c.class_id) === String(paper.class_id))?.class_name;
     const sectionName = sections.find((s: any) => String(s.section_id) === String(paper.section_id))?.section_name;
     const subjectName = subjects.find((s: any) => String(s.subject_id) === String(paper.subject_id))?.subject_name;
@@ -552,6 +656,9 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
                         {['draft', 'rejected'].includes(paper.status) && (
                             <button type="button" className="pln-doc-send" onClick={submit}>Send for approval</button>
                         )}
+                        {lead && ['submitted', 'in_review', 'approved', 'published'].includes(paper.status) && (
+                            <button type="button" className="btn btn-sm btn-outline-danger" onClick={sendBack}>Send back</button>
+                        )}
                     </div>
                 </div>
                 <div className="pln-doc-editorbar">
@@ -562,6 +669,12 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
 
             {paper.status === 'rejected' && paper.reject_reason && (
                 <div className="pln-doc-banner pln-no-print">Changes needed: {paper.reject_reason}</div>
+            )}
+            {paper.status === 'published' && !lead && (
+                <div className="pln-doc-banner pln-doc-banner-info pln-no-print">This paper is published. Only Coordinator and above can edit it, or send it back so you can make changes.</div>
+            )}
+            {paper.status === 'published' && lead && (
+                <div className="pln-doc-banner pln-doc-banner-info pln-no-print">Published. You can edit it, or send it back so the author can revise.</div>
             )}
 
             <div className="pln-doc-workspace">
@@ -610,8 +723,28 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
                     <aside className="pln-doc-aside pln-no-print">
                         <section className="pln-doc-aside-section">
                             <h3>Paper details</h3>
-                            <DocField label="Type">
-                                <select value={paper.paper_type} disabled={locked} onChange={e => setPaper({ ...paper, paper_type: e.target.value })}>
+                            <DocField label="Paper name">
+                                <input
+                                    value={paper.title}
+                                    disabled={locked}
+                                    onChange={e => setPaper({ ...paper, title: e.target.value })}
+                                    placeholder="Untitled paper"
+                                />
+                            </DocField>
+                            <DocField label="Paper type">
+                                <select
+                                    value={paper.paper_type}
+                                    disabled={locked}
+                                    onChange={e => {
+                                        const paper_type = e.target.value;
+                                        const keepClass = CLASS_PAPER_TYPES.has(paper_type);
+                                        setPaper({
+                                            ...paper,
+                                            paper_type,
+                                            ...(keepClass ? {} : { class_id: '', section_id: '', subject_id: '', total_marks: '', duration_minutes: '' }),
+                                        });
+                                    }}
+                                >
                                     <option value="test">Class test</option>
                                     <option value="exam">Exam</option>
                                     <option value="worksheet">Worksheet</option>
@@ -620,33 +753,108 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
                                     <option value="other">Other</option>
                                 </select>
                             </DocField>
-                            <DocField label="Class">
-                                <select value={paper.class_id} disabled={locked} onChange={e => setPaper({ ...paper, class_id: e.target.value, section_id: '', subject_id: '' })}>
-                                    <option value="">Select class</option>
-                                    {(meta.classes || []).map((c: any) => <option key={c.class_id} value={c.class_id}>{c.class_name}</option>)}
-                                </select>
-                            </DocField>
-                            <DocField label="Section">
-                                <select value={paper.section_id} disabled={locked} onChange={e => setPaper({ ...paper, section_id: e.target.value, subject_id: '' })}>
-                                    <option value="">Select section</option>
-                                    {sections.map((s: any) => <option key={s.section_id} value={s.section_id}>{s.section_name}</option>)}
-                                </select>
-                            </DocField>
-                            <DocField label="Subject">
-                                <select value={paper.subject_id} disabled={locked} onChange={e => setPaper({ ...paper, subject_id: e.target.value })}>
-                                    <option value="">{paper.section_id ? 'Select subject' : 'Pick section first'}</option>
-                                    {subjects.map((s: any) => <option key={s.subject_id} value={s.subject_id}>{s.subject_name}</option>)}
-                                </select>
-                            </DocField>
-                            <div className="pln-doc-field-row">
-                                <DocField label="Marks">
-                                    <input type="number" disabled={locked} value={paper.total_marks} onChange={e => setPaper({ ...paper, total_marks: e.target.value })} placeholder="100" />
-                                </DocField>
-                                <DocField label="Minutes">
-                                    <input type="number" disabled={locked} value={paper.duration_minutes} onChange={e => setPaper({ ...paper, duration_minutes: e.target.value })} placeholder="40" />
-                                </DocField>
-                            </div>
+                            {needsClass && (
+                                <>
+                                    <DocField label="Class">
+                                        <select value={paper.class_id} disabled={locked} onChange={e => setPaper({ ...paper, class_id: e.target.value, section_id: '', subject_id: '' })}>
+                                            <option value="">Select class</option>
+                                            {(meta.classes || []).map((c: any) => <option key={c.class_id} value={c.class_id}>{c.class_name}</option>)}
+                                        </select>
+                                    </DocField>
+                                    <DocField label="Section">
+                                        <select
+                                            value={paper.section_id}
+                                            disabled={locked || !paper.class_id}
+                                            onChange={e => setPaper({ ...paper, section_id: e.target.value, subject_id: '' })}
+                                        >
+                                            <option value="">{paper.class_id ? 'Select section' : 'Pick class first'}</option>
+                                            {sections.map((s: any) => <option key={s.section_id} value={s.section_id}>{s.section_name}</option>)}
+                                        </select>
+                                    </DocField>
+                                    <DocField label="Subject">
+                                        <select
+                                            value={paper.subject_id}
+                                            disabled={locked || !paper.section_id}
+                                            onChange={e => setPaper({ ...paper, subject_id: e.target.value })}
+                                        >
+                                            <option value="">{paper.section_id ? 'Select subject' : 'Pick section first'}</option>
+                                            {subjects.map((s: any) => <option key={s.subject_id} value={s.subject_id}>{s.subject_name}</option>)}
+                                        </select>
+                                    </DocField>
+                                    <div className="pln-doc-field-row">
+                                        <DocField label="Marks">
+                                            <input type="number" disabled={locked} value={paper.total_marks} onChange={e => setPaper({ ...paper, total_marks: e.target.value })} placeholder="100" />
+                                        </DocField>
+                                        <DocField label="Minutes">
+                                            <input type="number" disabled={locked} value={paper.duration_minutes} onChange={e => setPaper({ ...paper, duration_minutes: e.target.value })} placeholder="40" />
+                                        </DocField>
+                                    </div>
+                                </>
+                            )}
                         </section>
+                        {imgSel && (
+                            <section className="pln-doc-aside-section pln-img-tools">
+                                <h3>Image on page</h3>
+                                <p className="pln-doc-hint">Click the image, then drag the corners to resize. Use these controls to place it.</p>
+                                <div className="pln-img-size">
+                                    {[['25', '25%'], ['40', '40%'], ['50', '50%'], ['75', '75%'], ['100', 'Full'], ['', 'Original']].map(([v, label]) => (
+                                        <button
+                                            key={label}
+                                            type="button"
+                                            className={String(imgSel.width).replace('%', '') === v ? 'on' : ''}
+                                            disabled={locked}
+                                            onClick={() => runImg('resizeImage', { width: v ? `${v}%` : null })}
+                                        >{label}</button>
+                                    ))}
+                                </div>
+                                <span className="pln-doc-field"><span>Place</span></span>
+                                <div className="pln-img-size">
+                                    {[
+                                        ['inline', 'In line'],
+                                        ['alignLeft', 'Wrap left'],
+                                        ['alignCenter', 'Center'],
+                                        ['alignRight', 'Wrap right'],
+                                        ['alignBlockLeft', 'Left'],
+                                        ['block', 'Own line'],
+                                        ['alignBlockRight', 'Right'],
+                                        ['side', 'Side'],
+                                    ].map(([value, label]) => (
+                                        <button
+                                            key={value}
+                                            type="button"
+                                            className={imgSel.style === value ? 'on' : ''}
+                                            disabled={locked}
+                                            onClick={() => runImg('imageStyle', { value })}
+                                        >{label}</button>
+                                    ))}
+                                </div>
+                                <DocField label="Alt text">
+                                    <input
+                                        value={imgSel.alt}
+                                        disabled={locked}
+                                        onChange={e => {
+                                            const alt = e.target.value;
+                                            setImgSel({ ...imgSel, alt });
+                                            runImg('imageTextAlternative', { newValue: alt });
+                                        }}
+                                        placeholder="Describe the image"
+                                    />
+                                </DocField>
+                                <label className="pln-doc-check">
+                                    <input
+                                        type="checkbox"
+                                        disabled={locked}
+                                        checked={imgSel.caption}
+                                        onChange={() => runImg('toggleImageCaption')}
+                                    />
+                                    Show caption
+                                </label>
+                                <button type="button" className="btn btn-sm btn-outline-secondary w-100" disabled={locked} onClick={() => fileImg.current?.click()}>
+                                    <i className="bi bi-image me-1" /> Replace image
+                                </button>
+                                <input ref={fileImg} type="file" hidden accept="image/*" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) replaceImage(f); }} />
+                            </section>
+                        )}
                         <section className="pln-doc-aside-section">
                             <h3>Template</h3>
                             <DocField label="Insert into editor">
@@ -715,6 +923,7 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
                                 ))}
                             </section>
                         )}
+                        <div className="pln-ck-credit">Powered by CKEditor</div>
                     </aside>
                 )}
             </div>

@@ -68,14 +68,13 @@ export default function TemplatesPage() {
 
     const importWord = async (file: File) => {
         try {
-            const mammothMod: any = await import('mammoth');
-            const mammoth = mammothMod.default || mammothMod;
-            const result = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+            const { docxFileToHtml } = await import('@/components/planning/docxToHtml');
+            const content_html = await docxFileToHtml(file);
             const name = file.name.replace(/\.(docx?|DOCX?)$/i, '').replace(/[_-]+/g, ' ').trim() || 'Imported template';
             setDraft({
                 name,
                 category: guessCategory(name),
-                content_html: result.value || '<p></p>',
+                content_html,
             });
         } catch {
             showToast.error('Could not read this file. Save it as .docx and try again.');

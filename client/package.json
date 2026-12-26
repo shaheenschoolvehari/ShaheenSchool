@@ -47,6 +47,7 @@
     "@tiptap/extension-typography": "^2.11.5",
     "@tiptap/extension-dropcursor": "^2.11.5",
     "mammoth": "^1.9.0",
+    "jszip": "^3.10.1",
     "ckeditor5": "^44.3.0",
     "@ckeditor/ckeditor5-react": "^9.5.0"
   },

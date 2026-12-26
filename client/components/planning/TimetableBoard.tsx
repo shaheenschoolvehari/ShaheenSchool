@@ -7,7 +7,7 @@ import { showToast } from '@/utils/toastHelper';
 import { IconBtn } from './PlanningShell';
 import {
     exportTimetableCsv, exportTimetableDoc, exportTimetableXlsx, parseTimetableFile,
-    planGet, planSend, resolveLogo, type SchoolBrand,
+    isPlanningLead, planGet, planSend, resolveLogo, type SchoolBrand,
 } from './api';
 
 const DEFAULT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -303,17 +303,33 @@ export function TimetableBoard({ timetableId, readOnly = false }: { timetableId?
         }
     };
 
+    const sendBack = async () => {
+        if (!user?.id || !timetableId) return;
+        if (!window.confirm('Send this published timetable back to draft so staff can edit it?')) return;
+        try {
+            await planSend(`/planning/timetables/${timetableId}/unpublish`, 'POST', user.id, {});
+            showToast.success('Sent back to draft. Staff can edit it again.');
+            load();
+        } catch (e: any) {
+            showToast.error(e.message);
+        }
+    };
+
     if (!tt) {
         return <div className="text-center py-5"><div className="spinner-border" style={{ color: '#215E61' }} /></div>;
     }
 
     const sections = (meta.sections || []).filter((s: any) => !tt.class_id || String(s.class_id) === String(tt.class_id));
-    const locked = readOnly;
+    const lead = isPlanningLead(user);
+    const locked = readOnly || (tt.status === 'published' && !lead);
     const yearName = (meta.years || []).find((y: any) => String(y.id) === String(tt.academic_year_id))?.year_name || tt.year_name;
     const branded = { ...tt, year_name: yearName, class_teacher_name: tt.class_teacher_name };
 
     return (
         <div>
+            {tt.status === 'published' && !lead && !readOnly && (
+                <div className="pln-doc-banner pln-doc-banner-info mb-3 pln-no-print">This timetable is published. Only Coordinator and above can edit it, or send it back to draft.</div>
+            )}
             {!readOnly && (
                 <div className="pln-card mb-3 pln-no-print">
                     <div className="row g-2 align-items-end">
@@ -350,11 +366,14 @@ export function TimetableBoard({ timetableId, readOnly = false }: { timetableId?
                             <span className="pln-year-pill"><i className="bi bi-mortarboard-fill" /> {yearName || 'Active year'}</span>
                             <IconBtn icon="bi-check2" title={saving ? 'Saving' : 'Save'} tone="teal" disabled={saving || locked} onClick={() => persist(tt).then(r => r && showToast.success('Saved'))} />
                             {tt.status !== 'published' && <IconBtn icon="bi-send" title="Publish" tone="orange" disabled={saving} onClick={publish} />}
+                            {tt.status === 'published' && lead && <IconBtn icon="bi-arrow-counterclockwise" title="Send back to draft" tone="danger" disabled={saving} onClick={sendBack} />}
                             <IconBtn icon="bi-clock-history" title="Periods and breaks" tone="ghost" onClick={() => setShowPeriods(s => !s)} />
-                            <label className="pln-icon-btn ghost mb-0" title="Import Excel / CSV">
-                                <i className="bi bi-upload" />
-                                <input type="file" hidden accept=".xlsx,.xls,.csv" onChange={e => e.target.files?.[0] && importSheet(e.target.files[0])} />
-                            </label>
+                            {!locked && (
+                                <label className="pln-icon-btn ghost mb-0" title="Import Excel / CSV">
+                                    <i className="bi bi-upload" />
+                                    <input type="file" hidden accept=".xlsx,.xls,.csv" onChange={e => e.target.files?.[0] && importSheet(e.target.files[0])} />
+                                </label>
+                            )}
                             <IconBtn icon="bi-arrow-left" title="Back" tone="ghost" onClick={() => router.push('/planning/timetable')} />
                         </div>
                     </div>

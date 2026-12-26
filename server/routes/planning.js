@@ -475,8 +475,8 @@ router.put('/documents/:id', async (req, res) => {
         if (!owner && !hasMod(ctx, 'planning.approvals') && ctx.roleLevel < 90) {
             return res.status(403).json({ error: 'Forbidden' });
         }
-        if (['published'].includes(doc.status) && ctx.roleLevel < 90) {
-            return res.status(400).json({ error: 'Published papers cannot be edited' });
+        if (doc.status === 'published' && !canLeadTemplates(ctx)) {
+            return res.status(403).json({ error: 'Published papers can be edited only by Coordinator and above. Ask them to send it back if you need changes.' });
         }
         const b = req.body || {};
         const r = await pool.query(
@@ -641,7 +641,7 @@ router.post('/documents/:id/reject', async (req, res) => {
     try {
         const ctx = await requireActor(req, res);
         if (!ctx) return;
-        if (!hasMod(ctx, 'planning.approvals') && ctx.roleLevel < 75) {
+        if (!hasMod(ctx, 'planning.approvals') && ctx.roleLevel < 75 && !canLeadTemplates(ctx)) {
             return res.status(403).json({ error: 'Forbidden' });
         }
         const reason = String(req.body?.reason || req.body?.comment || '').trim();
@@ -649,7 +649,14 @@ router.post('/documents/:id/reject', async (req, res) => {
         const existing = await pool.query(`SELECT * FROM planning_documents WHERE document_id = $1`, [req.params.id]);
         if (!existing.rows[0]) return res.status(404).json({ error: 'Not found' });
         const doc = existing.rows[0];
-        if (!canApproveStep(ctx, doc.current_step || 'coordinator')) {
+        if (!['submitted', 'in_review', 'approved', 'published'].includes(doc.status)) {
+            return res.status(400).json({ error: 'This paper cannot be sent back from its current status' });
+        }
+        if (doc.status === 'published') {
+            if (!canLeadTemplates(ctx)) {
+                return res.status(403).json({ error: 'Only Coordinator and above can send a published paper back' });
+            }
+        } else if (!canApproveStep(ctx, doc.current_step || 'coordinator')) {
             return res.status(403).json({ error: 'You cannot reject this paper at the current step' });
         }
         const uid = ctx.userId || ctx.id;
@@ -799,6 +806,9 @@ router.put('/timetables/:id', async (req, res) => {
         const b = req.body || {};
         const existing = await pool.query(`SELECT * FROM planning_timetables WHERE timetable_id = $1`, [req.params.id]);
         if (!existing.rows[0]) return res.status(404).json({ error: 'Not found' });
+        if (existing.rows[0].status === 'published' && !canLeadTemplates(ctx)) {
+            return res.status(403).json({ error: 'Published timetables can be edited only by Coordinator and above. Ask them to send it back if you need changes.' });
+        }
         const r = await pool.query(
             `UPDATE planning_timetables SET
                 name = COALESCE($1, name),
@@ -852,6 +862,25 @@ router.post('/timetables/:id/publish', async (req, res) => {
         res.json({ ...r.rows[0], clashes });
     } catch (err) {
         console.error('POST /planning/timetables/:id/publish', err.message);
+        res.status(500).json({ error: 'Server Error' });
+    }
+});
+
+router.post('/timetables/:id/unpublish', async (req, res) => {
+    try {
+        const ctx = await requireActor(req, res);
+        if (!ctx) return;
+        if (!hasMod(ctx, 'planning.timetable') || !canLeadTemplates(ctx)) {
+            return res.status(403).json({ error: 'Only Coordinator and above can send a published timetable back to draft' });
+        }
+        const r = await pool.query(
+            `UPDATE planning_timetables SET status = 'draft', updated_at = NOW() WHERE timetable_id = $1 RETURNING *`,
+            [req.params.id]
+        );
+        if (!r.rows[0]) return res.status(404).json({ error: 'Not found' });
+        res.json(r.rows[0]);
+    } catch (err) {
+        console.error('POST /planning/timetables/:id/unpublish', err.message);
         res.status(500).json({ error: 'Server Error' });
     }
 });
