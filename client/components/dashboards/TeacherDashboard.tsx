@@ -6,6 +6,7 @@ import {
   API, fmt, C,
   StatCard, Panel, DashShell, DashLoading, DashError, AttendanceDetailsModal,
 } from './shared';
+import DashboardTimetable from './DashboardTimetable';
 
 type TeacherData = {
   teacher: { name: string; designation: string; employee_id: string };
@@ -90,6 +91,8 @@ export default function TeacherDashboard({ userId }: { userId: number }) {
           </div>
         </div>
       )}
+
+      <DashboardTimetable />
 
       {/* Today's class attendance table */}
       {hasPermission('dash.teacher_att', 'read') && (

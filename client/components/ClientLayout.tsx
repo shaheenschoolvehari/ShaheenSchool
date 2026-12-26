@@ -175,10 +175,10 @@ const NAV_GROUPS: NavGroup[] = [
   {
     key: 'planning', label: 'Planning', icon: 'bi-journal-richtext', href: '/planning/papers', permission: 'planning',
     subs: [
-      { label: 'New Paper', href: '/planning/papers/new' },
-      { label: 'Test Papers', href: '/planning/papers' },
-      { label: 'Paper Approvals', href: '/planning/papers/approvals' },
-      { label: 'Print Papers', href: '/planning/papers/print' },
+      { label: 'New File', href: '/planning/papers/new' },
+      { label: 'Review File', href: '/planning/papers' },
+      { label: 'File Approval', href: '/planning/papers/approvals' },
+      { label: 'Print File', href: '/planning/papers/print' },
       { label: 'Templates', href: '/planning/templates' },
       { label: 'Timetable Builder', href: '/planning/timetable' },
       { label: 'Timetable View', href: '/planning/timetable/view' },

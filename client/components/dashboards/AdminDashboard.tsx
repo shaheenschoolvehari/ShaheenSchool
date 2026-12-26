@@ -10,6 +10,7 @@ import {
   API, MONTHS, fmt, fmtPKR, C, MaskedAmount, DailyFeeReceipts, CollectionVelocityCurve, ExtraFeeOverviewModal,
   StatCard, Panel, DonutRing, DashShell, DashLoading, DashError, EmptyChart, RecentPaymentsTable,
 } from './shared';
+import DashboardTimetable from './DashboardTimetable';
 
 type AdminData = {
   stats: {
@@ -249,6 +250,8 @@ export default function AdminDashboard({ userName }: { userName: string }) {
           )}
         </div>
       )}
+
+      <DashboardTimetable />
 
       {/* Attendance + Payments row */}
       <div className="dash-side-grid dash-side-grid-left" style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: 14, marginBottom: 20, alignItems: 'start' }}>

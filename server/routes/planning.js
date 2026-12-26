@@ -733,6 +733,112 @@ async function loadTimetables(whereSql = '1=1', params = []) {
     return r.rows;
 }
 
+function parseJsonArr(v, fallback = []) {
+    if (Array.isArray(v)) return v;
+    if (v && typeof v === 'object') return v;
+    if (typeof v === 'string') {
+        try {
+            const p = JSON.parse(v);
+            return Array.isArray(p) ? p : fallback;
+        } catch (_) {
+            return fallback;
+        }
+    }
+    return fallback;
+}
+
+function shapeTimetable(row) {
+    if (!row) return row;
+    return {
+        ...row,
+        days: parseJsonArr(row.days, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']),
+        periods: parseJsonArr(row.periods, defaultPeriods()),
+        slots: parseJsonArr(row.slots, []),
+    };
+}
+
+router.get('/my-timetable', async (req, res) => {
+    try {
+        const ctx = await requireActor(req, res);
+        if (!ctx) return;
+
+        const qStudentId = intOrNull(req.query.student_id);
+        const wantStudent = !!(qStudentId || ((ctx.isStudent || ctx.dashboardAccess === 'student') && ctx.studentId && !ctx.employeeId));
+
+        if (wantStudent) {
+            let classId = ctx.classId;
+            let sectionId = ctx.sectionId;
+            if (qStudentId) {
+                const stu = await pool.query(
+                    `SELECT student_id, class_id, section_id, family_id, user_id
+                     FROM students WHERE student_id = $1`,
+                    [qStudentId]
+                );
+                const row = stu.rows[0];
+                const allowed = row && (
+                    Number(row.user_id) === Number(ctx.userId)
+                    || Number(row.student_id) === Number(ctx.studentId)
+                    || (ctx.familyId && row.family_id && String(row.family_id) === String(ctx.familyId))
+                    || ctx.isStudent
+                    || ctx.dashboardAccess === 'student'
+                );
+                if (allowed) {
+                    classId = row.class_id;
+                    sectionId = row.section_id;
+                } else if (row) {
+                    return res.status(403).json({ error: 'Forbidden' });
+                }
+            }
+            if (!classId) {
+                return res.json({ role: 'student', employee_id: null, timetables: [] });
+            }
+            const params = [classId];
+            let where = `t.status = 'published' AND t.class_id = $1`;
+            if (sectionId) {
+                params.push(sectionId);
+                where += ` AND (t.section_id IS NULL OR t.section_id = $${params.length})`;
+            }
+            const rows = await loadTimetables(where, params);
+            return res.json({
+                role: 'student',
+                employee_id: null,
+                class_id: classId,
+                section_id: sectionId,
+                timetables: rows.map(shapeTimetable),
+            });
+        }
+
+        if (!ctx.employeeId) {
+            return res.json({ role: 'staff', employee_id: null, timetables: [] });
+        }
+
+        const rows = await loadTimetables(
+            `t.status = 'published'
+             AND EXISTS (
+                SELECT 1
+                FROM teacher_class_assignment tca
+                JOIN teacher_subject_assignment tsa ON tsa.employee_id = tca.employee_id
+                JOIN subjects sub ON sub.subject_id = tsa.subject_id
+                JOIN sections sec ON sec.section_id = sub.section_id
+                WHERE tca.employee_id = $1
+                  AND t.class_id = tca.class_id
+                  AND sec.class_id = tca.class_id
+                  AND (tca.section_id IS NULL OR sub.section_id = tca.section_id)
+                  AND (t.section_id IS NULL OR tca.section_id IS NULL OR t.section_id = tca.section_id)
+             )`,
+            [ctx.employeeId]
+        );
+        res.json({
+            role: 'teacher',
+            employee_id: ctx.employeeId,
+            timetables: rows.map(shapeTimetable),
+        });
+    } catch (err) {
+        console.error('GET /planning/my-timetable', err.message);
+        res.status(500).json({ error: 'Server Error' });
+    }
+});
+
 router.get('/timetables', async (req, res) => {
     try {
         const ctx = await requireActor(req, res);

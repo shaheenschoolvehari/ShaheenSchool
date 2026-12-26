@@ -382,6 +382,8 @@
 }
 .pln-slot:hover { background: #f0f7f6; }
 .pln-slot.filled { background: rgba(33,94,97,.08); }
+.pln-slot.mine { background: rgba(254,127,45,.14); box-shadow: inset 0 0 0 2px #FE7F2D; }
+.pln-slot.mine .sub { color: #c2410c; }
 .pln-slot.clash { background: #fef2f2; box-shadow: inset 0 0 0 2px #dc2626; }
 .pln-slot.break { background: repeating-linear-gradient(135deg,#fff7ed,#fff7ed 8px,#ffedd5 8px,#ffedd5 16px); cursor: default; color: #9a3412; font-weight: 700; text-align: center; }
 .pln-slot .sub { font-weight: 800; color: #215E61; }

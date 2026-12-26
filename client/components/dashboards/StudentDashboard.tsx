@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { notify } from '@/app/utils/notify';
 import { useAuth } from '@/contexts/AuthContext';
 import { API } from './shared';
+import DashboardTimetable from './DashboardTimetable';
 import { NotificationBell } from '../notifications/NotificationBell';
 import { OfflineStorage } from '@/utils/offlineStorage';
 import { apiCache } from '@/utils/apiCache';
@@ -615,6 +616,7 @@ export default function StudentDashboard({ user }: { user: any }) {
                                     {[
                                         { id: 'overview', label: 'Overview', icon: 'bi-person-badge-fill', perm: hasPermission('dash.student_kpi', 'read') },
                                         { id: 'academic', label: 'Academics', icon: 'bi-journal-bookmark-fill', perm: true },
+                                        { id: 'timetable', label: 'Timetable', icon: 'bi-calendar3', perm: true },
                                         { id: 'family', label: 'Siblings', icon: 'bi-people-fill', perm: true },
                                         { id: 'fees', label: 'Fee History', icon: 'bi-receipt-cutoff', perm: hasPermission('dash.student_fees', 'read') },
                                         { id: 'attendance', label: 'Attendance', icon: 'bi-calendar-check-fill', perm: hasPermission('dash.student_att', 'read') },
@@ -1077,6 +1079,17 @@ export default function StudentDashboard({ user }: { user: any }) {
                                                 })()}
                                             </>
                                         )}
+                                    </div>
+                                )}
+
+                                {activeTab === 'timetable' && (
+                                    <div className="animate__animated animate__fadeIn">
+                                        <DashboardTimetable
+                                            variant="student"
+                                            studentId={currentId}
+                                            classId={student.class_id}
+                                            sectionId={student.section_id}
+                                        />
                                     </div>
                                 )}
 

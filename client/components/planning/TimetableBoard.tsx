@@ -52,7 +52,7 @@ export function Letterhead({ tt, school }: { tt: any; school?: SchoolBrand }) {
 }
 
 export function TimetableGrid({
-    days, periods, slots, clashKeys, onSlotClick, readOnly,
+    days, periods, slots, clashKeys, onSlotClick, readOnly, highlightTeacherId,
 }: {
     days: string[];
     periods: any[];
@@ -60,6 +60,7 @@ export function TimetableGrid({
     clashKeys?: Set<string>;
     onSlotClick?: (day: string, period: any) => void;
     readOnly?: boolean;
+    highlightTeacherId?: number | string | null;
 }) {
     const byKey = useMemo(() => {
         const m = new Map<string, any>();
@@ -90,10 +91,11 @@ export function TimetableGrid({
                                 const key = slotKey(d, p.id);
                                 const s = byKey.get(key);
                                 const clash = clashKeys?.has(key);
+                                const mine = highlightTeacherId != null && s && String(s.teacher_id) === String(highlightTeacherId);
                                 return (
                                     <td key={d}>
                                         <div
-                                            className={`pln-slot ${s ? 'filled' : ''} ${clash ? 'clash' : ''}`}
+                                            className={`pln-slot ${s ? 'filled' : ''} ${clash ? 'clash' : ''} ${mine ? 'mine' : ''}`}
                                             onClick={() => !readOnly && onSlotClick?.(d, p)}
                                             role={readOnly ? undefined : 'button'}
                                         >
