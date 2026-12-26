@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useRef, useMemo } from 'react';
+import * as XLSX from 'xlsx';
 import {
     ResponsiveContainer,
     PieChart,
@@ -21,11 +22,38 @@ type AcademicYear = { id: number; year_name: string; is_active: boolean; status:
 type Class = { class_id: number; class_name: string };
 type Section = { section_id: number; section_name: string; class_id: number };
 type FeeHead = { head_id: number; head_name: string };
-type LineItem = { slip_id: number; head_id: number; head_name: string; amount: number; paid_amount: number };
+type LineItem = { slip_id: number; head_id: number | null; head_name: string; amount: number; paid_amount: number; note?: string | null; bucket?: string };
+type FamilyMemberSummary = {
+    student_id: number;
+    admission_no: string;
+    roll_no?: string;
+    first_name: string;
+    last_name?: string;
+    student_name: string;
+    father_name?: string;
+    father_phone?: string;
+    family_id: string;
+    class_id?: number;
+    section_id?: number;
+    class_name: string;
+    section_name: string;
+    monthly_fee: number;
+    status: string;
+    category?: string;
+};
+type ScheduledExtraItem = {
+    adjustment_id: number;
+    family_id?: string | null;
+    student_id?: number | null;
+    head_id?: number | null;
+    head_name: string;
+    amount: number;
+    note?: string | null;
+};
 type FeeSlip = {
     slip_id: number;
     student_id: number;
-    family_id: number;
+    family_id: string | number;
     month: number;
     year: number;
     total_amount: number;
@@ -35,6 +63,21 @@ type FeeSlip = {
     advance_surplus?: number;
     advance_adjusted?: number;
     advance_balance?: number;
+    net_cash_collected?: number;
+    tuition_billed?: number;
+    tuition_paid?: number;
+    tuition_pending?: number;
+    prev_balance_billed?: number;
+    prev_balance_paid?: number;
+    prev_balance_pending?: number;
+    extra_billed?: number;
+    extra_paid?: number;
+    extra_pending?: number;
+    scheduled_extra_amount?: number;
+    scheduled_extra_count?: number;
+    scheduled_extras?: ScheduledExtraItem[];
+    family_members?: FamilyMemberSummary[];
+    children_count?: number;
     due_date: string;
     issue_date?: string;
     student_name: string;
@@ -46,6 +89,35 @@ type FeeSlip = {
     class_name: string;
     section_name: string;
     line_items: LineItem[];
+};
+type StudentRow = {
+    row_key: string;
+    slip_id: number;
+    student_id: number;
+    family_id: string | number;
+    admission_no: string;
+    roll_no?: string;
+    student_name: string;
+    father_name?: string;
+    father_phone?: string;
+    class_name: string;
+    section_name: string;
+    category?: string;
+    is_family_slip: boolean;
+    children_count: number;
+    student_tuition_share: number;
+    student_extra_billed: number;
+    student_extra_paid: number;
+    student_extra_pending: number;
+    student_extra_labels: string[];
+    student_scheduled_extra: number;
+    voucher_total: number;
+    voucher_paid: number;
+    voucher_balance: number;
+    voucher_advance_surplus: number;
+    voucher_advance_adjusted: number;
+    voucher_advance_balance: number;
+    status: string;
 };
 
 type HeadSummary = {
@@ -64,11 +136,28 @@ type Collective = {
     total_collected: number;
     total_pending: number;
     total_students: number;
+    total_families?: number;
+    total_covered_students?: number;
     paid_count: number;
     advanced_count?: number;
     partial_count: number;
     unpaid_count: number;
+    settled_count?: number;
     total_advance?: number;
+    total_advance_adjusted?: number;
+    total_advance_wallet?: number;
+    total_cash_inflow?: number;
+    tuition_billed?: number;
+    tuition_collected?: number;
+    tuition_pending?: number;
+    prev_balance_billed?: number;
+    prev_balance_collected?: number;
+    prev_balance_pending?: number;
+    extra_billed?: number;
+    extra_collected?: number;
+    extra_pending?: number;
+    scheduled_extra?: number;
+    scheduled_extra_count?: number;
     collection_rate?: number;
 };
 
@@ -152,8 +241,10 @@ export default function FamilyFeeReportPage() {
     const [searchKeyword, setSearchKeyword] = useState('');
 
     const [timelineView, setTimelineView] = useState<'cumulative' | 'daily' | 'weekly'>('cumulative');
+    const [viewMode, setViewMode] = useState<'family' | 'student'>('family');
 
     const [slips, setSlips] = useState<FeeSlip[]>([]);
+    const [studentRows, setStudentRows] = useState<StudentRow[]>([]);
     const [headSummary, setHeadSummary] = useState<HeadSummary[]>([]);
     const [collective, setCollective] = useState<Collective | null>(null);
     const [timeline, setTimeline] = useState<TimelinePoint[]>([]);
@@ -268,10 +359,32 @@ export default function FamilyFeeReportPage() {
             }));
 
             const headSet = new Set<string>();
-            parsedSlips.forEach(s => s.line_items.forEach(li => headSet.add(li.head_name)));
+            parsedSlips.forEach(s => {
+                if (s.status === 'trusted') return;
+                s.line_items.forEach(li => {
+                    const hn = (li.head_name || '').toLowerCase();
+                    if (li.amount > 0 && !hn.includes('advance fee adjusted') && !hn.includes('advance adjusted')) {
+                        headSet.add(li.head_name);
+                    }
+                });
+            });
             setUniqueHeads(Array.from(headSet).sort());
 
             setSlips(parsedSlips);
+            setStudentRows((data.studentRows || []).map((r: StudentRow) => ({
+                ...r,
+                student_tuition_share: Number(r.student_tuition_share || 0),
+                student_extra_billed: Number(r.student_extra_billed || 0),
+                student_extra_paid: Number(r.student_extra_paid || 0),
+                student_extra_pending: Number(r.student_extra_pending || 0),
+                student_scheduled_extra: Number(r.student_scheduled_extra || 0),
+                voucher_total: Number(r.voucher_total || 0),
+                voucher_paid: Number(r.voucher_paid || 0),
+                voucher_balance: Number(r.voucher_balance || 0),
+                voucher_advance_surplus: Number(r.voucher_advance_surplus || 0),
+                voucher_advance_adjusted: Number(r.voucher_advance_adjusted || 0),
+                voucher_advance_balance: Number(r.voucher_advance_balance || 0),
+            })));
             setHeadSummary(data.headSummary || []);
             setCollective(data.collective || null);
             setTimeline(data.timeline || []);
@@ -318,11 +431,82 @@ export default function FamilyFeeReportPage() {
         return slips.filter(s =>
             (s.student_name || '').toLowerCase().includes(q) ||
             (s.father_name || '').toLowerCase().includes(q) ||
+            (s.father_phone || '').toLowerCase().includes(q) ||
             (s.admission_no || '').toLowerCase().includes(q) ||
+            String(s.family_id || '').toLowerCase().includes(q) ||
             (s.family_name || '').toLowerCase().includes(q) ||
-            (s.class_name || '').toLowerCase().includes(q)
+            (s.class_name || '').toLowerCase().includes(q) ||
+            (s.family_members || []).some(m =>
+                (m.student_name || '').toLowerCase().includes(q) ||
+                (m.admission_no || '').toLowerCase().includes(q) ||
+                (m.class_name || '').toLowerCase().includes(q)
+            )
         );
     }, [slips, searchKeyword]);
+
+    const filteredStudentRows = useMemo(() => {
+        if (!searchKeyword.trim()) return studentRows;
+        const q = searchKeyword.toLowerCase().trim();
+        return studentRows.filter(r =>
+            (r.student_name || '').toLowerCase().includes(q) ||
+            (r.father_name || '').toLowerCase().includes(q) ||
+            (r.father_phone || '').toLowerCase().includes(q) ||
+            (r.admission_no || '').toLowerCase().includes(q) ||
+            (r.roll_no || '').toLowerCase().includes(q) ||
+            String(r.family_id || '').toLowerCase().includes(q) ||
+            (r.class_name || '').toLowerCase().includes(q) ||
+            (r.section_name || '').toLowerCase().includes(q)
+        );
+    }, [studentRows, searchKeyword]);
+
+    const studentLedgerTotals = useMemo(() => {
+        let regularTuition = 0;
+        let trustedCount = 0;
+        let extraBilled = 0;
+        let extraPaid = 0;
+        let scheduledExtra = 0;
+        const seenSlips = new Map<number, { paid: number; balance: number; total: number; advAdj: number; advSurplus: number }>();
+
+        filteredStudentRows.forEach(r => {
+            if (r.status === 'trusted') trustedCount += 1;
+            else regularTuition += r.student_tuition_share;
+            extraBilled += r.student_extra_billed;
+            extraPaid += r.student_extra_paid;
+            scheduledExtra += r.student_scheduled_extra;
+            if (!seenSlips.has(r.slip_id)) {
+                seenSlips.set(r.slip_id, {
+                    paid: r.voucher_paid,
+                    balance: r.voucher_balance,
+                    total: r.voucher_total,
+                    advAdj: r.voucher_advance_adjusted,
+                    advSurplus: r.voucher_advance_surplus,
+                });
+            }
+        });
+
+        let voucherPaid = 0, voucherBalance = 0, voucherTotal = 0, voucherAdvAdj = 0, voucherAdvSurplus = 0;
+        seenSlips.forEach(v => {
+            voucherPaid += v.paid;
+            voucherBalance += v.balance;
+            voucherTotal += v.total;
+            voucherAdvAdj += v.advAdj;
+            voucherAdvSurplus += v.advSurplus;
+        });
+
+        return {
+            regularTuition,
+            trustedCount,
+            extraBilled,
+            extraPaid,
+            scheduledExtra,
+            uniqueVouchers: seenSlips.size,
+            voucherTotal,
+            voucherPaid,
+            voucherBalance,
+            voucherAdvAdj,
+            voucherAdvSurplus,
+        };
+    }, [filteredStudentRows]);
 
     const currentSelMonth = availableMonths.find(m => m.value === month);
     const monthLabel = currentSelMonth ? currentSelMonth.label : (month ? `Month ${month}` : 'No Fee Slips');
@@ -331,6 +515,7 @@ export default function FamilyFeeReportPage() {
     const activeYearName = years.find(y => String(y.id) === academicYearId)?.year_name || years.find(y => y.is_active)?.year_name || '';
 
     const statusBadge = (s: string) => {
+        if (s === 'trusted' || s === 'settled' || s === 'satteled') return { bg: '#f0fdfa', text: '#0f766e', border: '#99f6e4', label: 'Trusted' };
         if (s === 'advanced' || s === 'advance') return { bg: '#e0e7ff', text: '#4338ca', border: '#c7d2fe', label: 'Advanced' };
         if (s === 'paid') return { bg: '#dcfce7', text: '#15803d', border: '#bbf7d0', label: 'Paid' };
         if (s === 'partial') return { bg: '#ffedd5', text: '#c2410c', border: '#fed7aa', label: 'Partial' };
@@ -340,10 +525,88 @@ export default function FamilyFeeReportPage() {
     const headTotals: Record<string, number> = {};
     uniqueHeads.forEach(h => {
         headTotals[h] = filteredSlips.reduce((sum, slip) => {
-            const li = slip.line_items.find(l => l.head_name === h);
-            return sum + (li ? li.amount : 0);
+            if (slip.status === 'trusted') return sum;
+            const headSum = slip.line_items
+                .filter(l => l.head_name === h)
+                .reduce((s2, l) => s2 + (Number(l.amount) || 0), 0);
+            return sum + headSum;
         }, 0);
     });
+
+    const buildExportRows = (): Record<string, string | number>[] => {
+        if (viewMode === 'student') {
+            return filteredStudentRows.map((r, i) => ({
+                '#': i + 1,
+                'Adm No': r.admission_no || '',
+                'Student Name': r.student_name || '',
+                'Father Name': r.father_name || '',
+                'Family ID': String(r.family_id || ''),
+                'Class': r.class_name || '',
+                'Section': r.section_name || '',
+                'Type': r.status === 'trusted' ? 'Trusted' : (r.is_family_slip ? `Family (${r.children_count})` : 'Single'),
+                'Student Tuition Share': r.status === 'trusted' ? 0 : r.student_tuition_share,
+                'Extra Billed': r.student_extra_billed,
+                'Extra Paid': r.student_extra_paid,
+                'Extra Items': (r.student_extra_labels || []).join(', '),
+                'Next-Mo Scheduled Extra': r.student_scheduled_extra,
+                'Family Voucher Bill': r.voucher_total,
+                'Family Voucher Cash Paid': r.voucher_paid,
+                'Family Voucher Adv Adj': r.voucher_advance_adjusted,
+                'Family Voucher Balance': r.voucher_balance,
+                'Advance Surplus': r.voucher_advance_surplus,
+                'Advance Wallet': r.voucher_advance_balance,
+                'Status': statusBadge(r.status).label,
+            }));
+        }
+        return filteredSlips.map((s, i) => {
+            const row: Record<string, string | number> = {
+                '#': i + 1,
+                'Family ID': String(s.family_id || ''),
+                'Lead Adm No': s.admission_no || '',
+                'Father Name': s.father_name || '',
+                'Covered Students': (s.family_members || []).map(m => `${m.student_name} (${m.class_name})`).join(', ') || s.student_name,
+                'Students Count': s.children_count || 1,
+            };
+            if (!headId) {
+                uniqueHeads.forEach(h => {
+                    row[h] = s.status === 'trusted' ? 0 : s.line_items.filter(l => l.head_name === h).reduce((a, l) => a + l.amount, 0);
+                });
+            }
+            row['Adv Adjusted'] = Number(s.advance_adjusted || 0);
+            row['Net Total Bill'] = s.total_amount;
+            row['Cash Paid'] = s.paid_amount;
+            row['Adv Surplus'] = Number(s.advance_surplus || 0);
+            row['Balance'] = s.balance !== undefined ? s.balance : s.total_amount - s.paid_amount;
+            row['Next-Mo Extra'] = Number(s.scheduled_extra_amount || 0);
+            row['Adv Wallet'] = Number(s.advance_balance || 0);
+            row['Status'] = statusBadge(s.status).label;
+            return row;
+        });
+    };
+
+    const handleExportExcel = () => {
+        const rows = buildExportRows();
+        if (!rows.length) return;
+        const ws = XLSX.utils.json_to_sheet(rows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, viewMode === 'student' ? 'Student-wise' : 'Family-wise');
+        XLSX.writeFile(wb, `Fee_Analytics_${viewMode}_${monthLabel}_${year}.xlsx`);
+    };
+
+    const handleExportCSV = () => {
+        const rows = buildExportRows();
+        if (!rows.length) return;
+        const headers = Object.keys(rows[0]);
+        const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const csv = [headers.map(esc).join(','), ...rows.map(r => headers.map(h => esc(r[h])).join(','))].join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Fee_Analytics_${viewMode}_${monthLabel}_${year}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+    };
 
     const handlePrint = () => {
         const content = printRef.current;
@@ -594,8 +857,10 @@ export default function FamilyFeeReportPage() {
                                 <select className="form-select form-select-sm" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ borderRadius: 10, borderColor: '#cbd5e1' }}>
                                     <option value="">All</option>
                                     <option value="paid">Paid</option>
+                                    <option value="advanced">Advanced</option>
                                     <option value="partial">Partial</option>
                                     <option value="unpaid">Unpaid</option>
+                                    <option value="trusted">Trusted (Settled)</option>
                                 </select>
                             </div>
                             <div className="col-12 col-sm-6 col-md-2">
@@ -669,8 +934,8 @@ export default function FamilyFeeReportPage() {
                                 <div style={{ fontSize: 17, fontWeight: 800 }}>
                                     Fee Collection Report {monthLabel} {year} {classLabel && ` | ${classLabel} ${secLabel && '› ' + secLabel}`}
                                 </div>
-                                <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.7)', marginTop: 2 }}>
-                                    {slips.length} student slips tracked • Recovery Pace: <strong>{collective.collection_rate}%</strong>
+                                <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.75)', marginTop: 2 }}>
+                                    {collective.total_families || slips.length} family vouchers • <strong>{collective.total_covered_students || studentRows.length}</strong> covered students • Recovery Pace: <strong>{collective.collection_rate}%</strong>
                                 </div>
                             </div>
                             <button className="btn btn-light btn-sm fw-bold px-3 shadow-sm d-flex align-items-center gap-1.5" onClick={handlePrint} style={{ borderRadius: 10 }}>
@@ -682,14 +947,14 @@ export default function FamilyFeeReportPage() {
                             display: 'grid',
                             gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
                             gap: 14,
-                            marginBottom: 24
+                            marginBottom: 16
                         }}>
                             {[
-                                { label: headId ? `${selectedHeadInfo?.head_name || 'Head'} Billed` : 'Total Billed', val: fmtPKR(collective.total_billed), icon: 'bi-receipt', accent: BRAND.teal, sub: `${slips.length} Students` },
-                                { label: 'Collected', val: fmtPKR(collective.total_collected), icon: 'bi-check-circle-fill', accent: BRAND.green, sub: `${collective.collection_rate}% recovered` },
-                                { label: 'Pending Dues', val: fmtPKR(collective.total_pending), icon: 'bi-exclamation-circle-fill', accent: BRAND.red, sub: 'Outstanding' },
-                                { label: 'Total Students', val: slips.length, icon: 'bi-people-fill', accent: BRAND.dark, sub: 'In Filter' },
-                                { label: 'Fully Paid', val: collective.paid_count, icon: 'bi-check2-all', accent: BRAND.green, sub: `${slips.length > 0 ? Math.round((collective.paid_count / slips.length) * 100) : 0}% of slips` },
+                                { label: headId ? `${selectedHeadInfo?.head_name || 'Head'} Billed` : 'Total Net Billed', val: fmtPKR(collective.total_billed), icon: 'bi-receipt', accent: BRAND.teal, sub: `${collective.total_families || slips.length} Families · ${collective.total_covered_students || studentRows.length} Students` },
+                                { label: 'Cash Collected', val: fmtPKR(collective.total_collected), icon: 'bi-check-circle-fill', accent: BRAND.green, sub: `${collective.collection_rate}% recovered` + ((collective.total_advance || 0) > 0 ? ` · +Adv ${fmtPKR(collective.total_advance || 0)}` : '') },
+                                { label: 'Pending Dues', val: fmtPKR(collective.total_pending), icon: 'bi-exclamation-circle-fill', accent: BRAND.red, sub: (collective.total_advance_adjusted || 0) > 0 ? `After ${fmtPKR(collective.total_advance_adjusted || 0)} Adv. Adj.` : 'Outstanding balance' },
+                                { label: 'Families / Students', val: `${collective.total_families || slips.length} / ${collective.total_covered_students || studentRows.length}`, icon: 'bi-people-fill', accent: BRAND.dark, sub: `${collective.settled_count || 0} Trusted (Fee-free)` },
+                                { label: 'Fully Paid', val: collective.paid_count, icon: 'bi-check2-all', accent: BRAND.green, sub: `${slips.length > 0 ? Math.round((collective.paid_count / slips.length) * 100) : 0}% of vouchers` },
                                 { label: 'Partial Paid', val: collective.partial_count, icon: 'bi-clock-history', accent: BRAND.orange, sub: 'Partially settled' },
                                 { label: 'Unpaid', val: collective.unpaid_count, icon: 'bi-x-circle-fill', accent: BRAND.red, sub: 'Zero payment' },
                             ].map(card => (
@@ -723,6 +988,121 @@ export default function FamilyFeeReportPage() {
                                     </div>
                                 </div>
                             ))}
+                        </div>
+
+                        {/* Complete Accounting Breakdown Strip ("Hisab-Kitab": Tuition, Previous Balance, Extra Charges, Advance Flow) */}
+                        <div className="row g-3 mb-4">
+                            <div className="col-12 col-md-6 col-xl-3">
+                                <div style={{ background: '#fff', borderRadius: 16, padding: '14px 16px', border: '1px solid #e2e8f0', borderTop: '3px solid #233D4D', boxShadow: '0 2px 10px rgba(0,0,0,0.03)', height: '100%' }}>
+                                    <div className="d-flex justify-content-between align-items-center mb-2">
+                                        <span style={{ fontSize: 11, fontWeight: 800, color: '#233D4D', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                            <i className="bi bi-mortarboard me-1.5" />Tuition Fee
+                                        </span>
+                                        <span className="badge rounded-pill" style={{ background: '#ecfdf5', color: '#047857', fontSize: 10 }}>
+                                            {(collective.tuition_billed || 0) > 0 ? Math.round(((collective.tuition_collected || 0) / (collective.tuition_billed || 1)) * 100) : 0}% cash
+                                        </span>
+                                    </div>
+                                    <div className="d-flex justify-content-between py-1" style={{ fontSize: 12, borderBottom: '1px dashed #f1f5f9' }}>
+                                        <span className="text-muted">Billed</span>
+                                        <strong className="text-dark">{fmtPKR(collective.tuition_billed || 0)}</strong>
+                                    </div>
+                                    <div className="d-flex justify-content-between py-1" style={{ fontSize: 12, borderBottom: '1px dashed #f1f5f9' }}>
+                                        <span className="text-muted">Cash Collected</span>
+                                        <strong style={{ color: BRAND.green }}>{fmtPKR(collective.tuition_collected || 0)}</strong>
+                                    </div>
+                                    <div className="d-flex justify-content-between py-1" style={{ fontSize: 12, borderBottom: '1px dashed #f1f5f9' }}>
+                                        <span className="text-muted">Adv. Adjusted</span>
+                                        <strong style={{ color: '#7e22ce' }}>-{fmtPKR(collective.total_advance_adjusted || 0)}</strong>
+                                    </div>
+                                    <div className="d-flex justify-content-between pt-1" style={{ fontSize: 12 }}>
+                                        <span className="fw-semibold text-muted">Pending Tuition</span>
+                                        <strong style={{ color: BRAND.red }}>{fmtPKR(collective.tuition_pending || 0)}</strong>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="col-12 col-md-6 col-xl-3">
+                                <div style={{ background: '#fff', borderRadius: 16, padding: '14px 16px', border: '1px solid #e2e8f0', borderTop: '3px solid #D97706', boxShadow: '0 2px 10px rgba(0,0,0,0.03)', height: '100%' }}>
+                                    <div className="d-flex justify-content-between align-items-center mb-2">
+                                        <span style={{ fontSize: 11, fontWeight: 800, color: '#B45309', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                            <i className="bi bi-clock-history me-1.5" />Previous Balance
+                                        </span>
+                                        <span className="badge rounded-pill" style={{ background: '#fef3c7', color: '#92400e', fontSize: 10 }}>
+                                            {(collective.prev_balance_billed || 0) > 0 ? Math.round(((collective.prev_balance_collected || 0) / (collective.prev_balance_billed || 1)) * 100) : 0}% recovered
+                                        </span>
+                                    </div>
+                                    <div className="d-flex justify-content-between py-1" style={{ fontSize: 12, borderBottom: '1px dashed #f1f5f9' }}>
+                                        <span className="text-muted">Arrears Billed</span>
+                                        <strong className="text-dark">{fmtPKR(collective.prev_balance_billed || 0)}</strong>
+                                    </div>
+                                    <div className="d-flex justify-content-between py-1" style={{ fontSize: 12, borderBottom: '1px dashed #f1f5f9' }}>
+                                        <span className="text-muted">Collected</span>
+                                        <strong style={{ color: BRAND.green }}>{fmtPKR(collective.prev_balance_collected || 0)}</strong>
+                                    </div>
+                                    <div className="d-flex justify-content-between pt-2" style={{ fontSize: 12 }}>
+                                        <span className="fw-semibold text-muted">Pending Arrears</span>
+                                        <strong style={{ color: BRAND.red }}>{fmtPKR(collective.prev_balance_pending || 0)}</strong>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="col-12 col-md-6 col-xl-3">
+                                <div style={{ background: '#fff', borderRadius: 16, padding: '14px 16px', border: '1px solid #e2e8f0', borderTop: '3px solid #0284C7', boxShadow: '0 2px 10px rgba(0,0,0,0.03)', height: '100%' }}>
+                                    <div className="d-flex justify-content-between align-items-center mb-2">
+                                        <span style={{ fontSize: 11, fontWeight: 800, color: '#0369A1', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                            <i className="bi bi-stars me-1.5" />Extra Charges
+                                        </span>
+                                        <span className="badge rounded-pill" style={{ background: '#e0f2fe', color: '#0369a1', fontSize: 10 }}>
+                                            {collective.scheduled_extra_count || 0} next-mo queued
+                                        </span>
+                                    </div>
+                                    <div className="d-flex justify-content-between py-1" style={{ fontSize: 12, borderBottom: '1px dashed #f1f5f9' }}>
+                                        <span className="text-muted">On-Voucher Billed</span>
+                                        <strong className="text-dark">{fmtPKR(collective.extra_billed || 0)}</strong>
+                                    </div>
+                                    <div className="d-flex justify-content-between py-1" style={{ fontSize: 12, borderBottom: '1px dashed #f1f5f9' }}>
+                                        <span className="text-muted">Extra Collected</span>
+                                        <strong style={{ color: BRAND.green }}>{fmtPKR(collective.extra_collected || 0)}</strong>
+                                    </div>
+                                    <div className="d-flex justify-content-between py-1" style={{ fontSize: 12, borderBottom: '1px dashed #f1f5f9' }}>
+                                        <span className="text-muted">Voucher Pending</span>
+                                        <strong style={{ color: (collective.extra_pending || 0) > 0 ? BRAND.red : BRAND.green }}>{fmtPKR(collective.extra_pending || 0)}</strong>
+                                    </div>
+                                    <div className="d-flex justify-content-between pt-1" style={{ fontSize: 12 }}>
+                                        <span className="fw-semibold text-muted">Next-Mo Scheduled</span>
+                                        <strong style={{ color: '#0284c7' }}>{fmtPKR(collective.scheduled_extra || 0)}</strong>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="col-12 col-md-6 col-xl-3">
+                                <div style={{ background: '#fff', borderRadius: 16, padding: '14px 16px', border: '1px solid #e2e8f0', borderTop: '3px solid #6D28D9', boxShadow: '0 2px 10px rgba(0,0,0,0.03)', height: '100%' }}>
+                                    <div className="d-flex justify-content-between align-items-center mb-2">
+                                        <span style={{ fontSize: 11, fontWeight: 800, color: '#5B21B6', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                            <i className="bi bi-wallet2 me-1.5" />Advance & Cash Flow
+                                        </span>
+                                        <span className="badge rounded-pill" style={{ background: '#f3e8ff', color: '#6b21a8', fontSize: 10 }}>
+                                            {collective.advanced_count || 0} adv
+                                        </span>
+                                    </div>
+                                    <div className="d-flex justify-content-between py-1" style={{ fontSize: 12, borderBottom: '1px dashed #f1f5f9' }}>
+                                        <span className="text-muted">New Adv. Collected</span>
+                                        <strong style={{ color: '#4338ca' }}>+{fmtPKR(collective.total_advance || 0)}</strong>
+                                    </div>
+                                    <div className="d-flex justify-content-between py-1" style={{ fontSize: 12, borderBottom: '1px dashed #f1f5f9' }}>
+                                        <span className="text-muted">Prev Adv. Adjusted</span>
+                                        <strong style={{ color: '#7e22ce' }}>-{fmtPKR(collective.total_advance_adjusted || 0)}</strong>
+                                    </div>
+                                    <div className="d-flex justify-content-between py-1" style={{ fontSize: 12, borderBottom: '1px dashed #f1f5f9' }}>
+                                        <span className="text-muted">Current Adv. Wallet</span>
+                                        <strong style={{ color: '#0f766e' }}>{fmtPKR(collective.total_advance_wallet || 0)}</strong>
+                                    </div>
+                                    <div className="d-flex justify-content-between pt-1" style={{ fontSize: 12 }}>
+                                        <span className="fw-semibold text-muted">Net Cash Inflow</span>
+                                        <strong style={{ color: BRAND.green }}>{fmtPKR(collective.total_cash_inflow ?? (collective.total_collected + (collective.total_advance || 0)))}</strong>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
 
                         <div className="row g-3 mb-4">
@@ -1013,133 +1393,326 @@ export default function FamilyFeeReportPage() {
                                 background: 'linear-gradient(135deg, #fafcff 0%, #f8fdf7 100%)',
                                 flexWrap: 'wrap', gap: 12
                             }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                                     <div style={{ width: 28, height: 28, borderRadius: 8, background: 'rgba(35,61,77,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                         <i className="bi bi-table" style={{ fontSize: 13, color: BRAND.dark }} />
                                     </div>
                                     <span style={{ fontWeight: 700, fontSize: 14, color: '#1a2e3b' }}>
-                                        Student-wise Fee Ledger Breakdown
+                                        {viewMode === 'family' ? 'Family-wise Fee Ledger & Heads Breakdown' : 'Student-wise Fee & Extra Charges Breakdown'}
                                     </span>
-                                    <span style={{ fontSize: 11, fontWeight: 700, color: '#475569', background: '#f1f5f9', padding: '2px 8px', borderRadius: 12 }}>
-                                        {filteredSlips.length} Students
-                                    </span>
+                                    <div className="btn-group btn-group-sm" role="group" aria-label="Ledger View Mode" style={{ background: '#e2e8f0', padding: 3, borderRadius: 10 }}>
+                                        <button
+                                            type="button"
+                                            className={`btn btn-sm fw-bold ${viewMode === 'family' ? 'shadow-sm' : ''}`}
+                                            style={{
+                                                borderRadius: 8, fontSize: 11.5, padding: '4px 12px', border: 'none',
+                                                background: viewMode === 'family' ? BRAND.dark : 'transparent',
+                                                color: viewMode === 'family' ? '#fff' : '#475569'
+                                            }}
+                                            onClick={() => setViewMode('family')}
+                                        >
+                                            <i className="bi bi-houses me-1" />Family-wise ({filteredSlips.length})
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={`btn btn-sm fw-bold ${viewMode === 'student' ? 'shadow-sm' : ''}`}
+                                            style={{
+                                                borderRadius: 8, fontSize: 11.5, padding: '4px 12px', border: 'none',
+                                                background: viewMode === 'student' ? BRAND.dark : 'transparent',
+                                                color: viewMode === 'student' ? '#fff' : '#475569'
+                                            }}
+                                            onClick={() => setViewMode('student')}
+                                        >
+                                            <i className="bi bi-people me-1" />Student-wise ({filteredStudentRows.length})
+                                        </button>
+                                    </div>
                                 </div>
-                                <div className="input-group input-group-sm" style={{ width: 240 }}>
-                                    <span className="input-group-text bg-light border-end-0" style={{ borderRadius: '10px 0 0 10px' }}><i className="bi bi-search text-muted"></i></span>
-                                    <input
-                                        type="text"
-                                        className="form-control border-start-0 bg-light"
-                                        placeholder="Search student / father..."
-                                        value={searchKeyword}
-                                        onChange={e => setSearchKeyword(e.target.value)}
-                                        style={{ borderRadius: '0 10px 10px 0' }}
-                                    />
-                                    {searchKeyword && (
-                                        <button className="btn btn-light border" onClick={() => setSearchKeyword('')}><i className="bi bi-x text-danger"></i></button>
-                                    )}
+                                <div className="d-flex align-items-center gap-2 flex-wrap">
+                                    <button className="btn btn-outline-success btn-sm fw-bold d-flex align-items-center gap-1" style={{ borderRadius: 9, fontSize: 11.5 }} onClick={handleExportExcel}>
+                                        <i className="bi bi-file-earmark-excel" /> Excel
+                                    </button>
+                                    <button className="btn btn-outline-secondary btn-sm fw-bold d-flex align-items-center gap-1" style={{ borderRadius: 9, fontSize: 11.5 }} onClick={handleExportCSV}>
+                                        <i className="bi bi-filetype-csv" /> CSV
+                                    </button>
+                                    <div className="input-group input-group-sm" style={{ width: 245 }}>
+                                        <span className="input-group-text bg-light border-end-0" style={{ borderRadius: '10px 0 0 10px' }}><i className="bi bi-search text-muted"></i></span>
+                                        <input
+                                            type="text"
+                                            className="form-control border-start-0 bg-light"
+                                            placeholder="Search student / father / FAM ID..."
+                                            value={searchKeyword}
+                                            onChange={e => setSearchKeyword(e.target.value)}
+                                            style={{ borderRadius: '0 10px 10px 0' }}
+                                        />
+                                        {searchKeyword && (
+                                            <button className="btn btn-light border" onClick={() => setSearchKeyword('')}><i className="bi bi-x text-danger"></i></button>
+                                        )}
+                                    </div>
                                 </div>
                             </div>
                             <div style={{ padding: 0 }}>
-                                <div className="table-responsive">
-                                    <table className="table table-hover align-middle mb-0" style={{ fontSize: 12.5, minWidth: 950 }}>
-                                        <thead>
-                                            <tr>
-                                                {['#', 'Adm#', 'Student Name', 'Father Name', 'Class', 'Section'].map(h => (
-                                                    <th key={h} style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', fontSize: 11, textTransform: 'uppercase' }}>{h}</th>
-                                                ))}
-                                                {!headId && uniqueHeads.map(h => (
-                                                    <th key={h} style={{ background: '#1a4a5e', color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', textAlign: 'right', fontSize: 11, textTransform: 'uppercase' }}>{h}</th>
-                                                ))}
-                                                <th style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', textAlign: 'right', fontSize: 11, textTransform: 'uppercase' }}>
-                                                    {headId ? `${selectedHeadInfo?.head_name || 'Head'} Bill` : 'Total Bill'}
-                                                </th>
-                                                <th style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', textAlign: 'right', fontSize: 11, textTransform: 'uppercase' }}>
-                                                    {headId ? `${selectedHeadInfo?.head_name || 'Head'} Paid` : 'Paid'}
-                                                </th>
-                                                <th style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', textAlign: 'right', fontSize: 11, textTransform: 'uppercase' }}>Balance</th>
-                                                <th style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', textAlign: 'center', fontSize: 11, textTransform: 'uppercase' }}>Status</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {filteredSlips.map((s, i) => {
-                                                const balance = s.balance !== undefined ? s.balance : s.total_amount - s.paid_amount;
-                                                const badge = statusBadge(s.status);
-                                                return (
-                                                    <tr key={s.slip_id} style={{ background: i % 2 === 0 ? '#fff' : '#f8fafc' }}>
-                                                        <td style={{ padding: '9px 12px', color: '#94a3b8', fontSize: 11 }}>{i + 1}</td>
-                                                        <td style={{ padding: '9px 12px', fontWeight: 600 }}>{s.admission_no}</td>
-                                                        <td style={{ padding: '9px 12px', fontWeight: 700, color: '#1e293b' }}>{s.student_name}</td>
-                                                        <td style={{ padding: '9px 12px', color: '#64748b' }}>{s.father_name || '—'}</td>
-                                                        <td style={{ padding: '9px 12px' }}>{s.class_name}</td>
-                                                        <td style={{ padding: '9px 12px' }}>{s.section_name}</td>
-                                                        {!headId && uniqueHeads.map(h => {
-                                                            const li = s.line_items.find(l => l.head_name === h);
-                                                            return (
-                                                                <td key={h} style={{ padding: '9px 12px', textAlign: 'right', color: li ? '#1e293b' : '#cbd5e1', fontWeight: li ? 600 : 400 }}>
-                                                                    {li ? fmtPKR(li.amount) : '—'}
-                                                                </td>
-                                                            );
-                                                        })}
-                                                        <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 700 }}>{fmtPKR(s.total_amount)}</td>
-                                                        <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 700, color: BRAND.green }}>
-                                                            <div>{fmtPKR(s.paid_amount)}</div>
-                                                            {Number(s.advance_surplus || 0) > 0 && (
-                                                                <span className="badge rounded-pill" style={{ backgroundColor: '#e0e7ff', color: '#4338ca', border: '1px solid #c7d2fe', fontSize: '0.65rem', fontWeight: 700 }}>
-                                                                    +Adv: {fmtPKR(s.advance_surplus)}
-                                                                </span>
-                                                            )}
-                                                            {Number(s.advance_adjusted || 0) > 0 && (
-                                                                <span className="badge rounded-pill ms-1" style={{ backgroundColor: '#f3e8ff', color: '#7e22ce', border: '1px solid #e9d5ff', fontSize: '0.65rem', fontWeight: 700 }}>
-                                                                    Adj: {fmtPKR(s.advance_adjusted)}
-                                                                </span>
-                                                            )}
+                                {viewMode === 'family' ? (
+                                    <div className="table-responsive">
+                                        <table className="table table-hover align-middle mb-0" style={{ fontSize: 12.2, minWidth: 1050 }}>
+                                            <thead>
+                                                <tr>
+                                                    {['#', 'Family ID', 'Father & Covered Students', 'Class(es)'].map(h => (
+                                                        <th key={h} style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', fontSize: 11, textTransform: 'uppercase' }}>{h}</th>
+                                                    ))}
+                                                    {!headId && uniqueHeads.map(h => (
+                                                        <th key={h} style={{ background: '#1a4a5e', color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', textAlign: 'right', fontSize: 11, textTransform: 'uppercase' }}>{h}</th>
+                                                    ))}
+                                                    <th style={{ background: '#4c1d95', color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', textAlign: 'right', fontSize: 11, textTransform: 'uppercase' }}>Adv Adj</th>
+                                                    <th style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', textAlign: 'right', fontSize: 11, textTransform: 'uppercase' }}>
+                                                        {headId ? `${selectedHeadInfo?.head_name || 'Head'} Bill` : 'Net Bill'}
+                                                    </th>
+                                                    <th style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', textAlign: 'right', fontSize: 11, textTransform: 'uppercase' }}>
+                                                        {headId ? `${selectedHeadInfo?.head_name || 'Head'} Paid` : 'Cash Paid'}
+                                                    </th>
+                                                    <th style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', textAlign: 'right', fontSize: 11, textTransform: 'uppercase' }}>Balance</th>
+                                                    <th style={{ background: '#0369a1', color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', textAlign: 'right', fontSize: 11, textTransform: 'uppercase' }}>Next-Mo Extra</th>
+                                                    <th style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', textAlign: 'center', fontSize: 11, textTransform: 'uppercase' }}>Status</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {filteredSlips.map((s, i) => {
+                                                    const balance = s.balance !== undefined ? s.balance : s.total_amount - s.paid_amount;
+                                                    const badge = statusBadge(s.status);
+                                                    const members = s.family_members || [];
+                                                    const classSummary = members.length > 0
+                                                        ? Array.from(new Set(members.map(m => `${m.class_name}${m.section_name ? ` (${m.section_name})` : ''}`))).join(', ')
+                                                        : `${s.class_name}${s.section_name ? ` (${s.section_name})` : ''}`;
+                                                    return (
+                                                        <tr key={s.slip_id} style={{ background: i % 2 === 0 ? '#fff' : '#f8fafc' }}>
+                                                            <td style={{ padding: '9px 12px', color: '#94a3b8', fontSize: 11 }}>{i + 1}</td>
+                                                            <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
+                                                                <div style={{ fontWeight: 700, color: '#0f172a', fontSize: 11.5 }}>{s.family_id || s.admission_no}</div>
+                                                                <div style={{ fontSize: 10, color: '#64748b' }}>Slip #{s.slip_id} · {members.length || 1} {(members.length || 1) > 1 ? 'kids' : 'kid'}</div>
+                                                            </td>
+                                                            <td style={{ padding: '9px 12px', minWidth: 230 }}>
+                                                                <div style={{ fontWeight: 700, color: '#1e293b' }}>
+                                                                    {s.father_name || s.family_name || s.student_name}
+                                                                    {s.father_phone && <span className="ms-2 fw-normal text-muted" style={{ fontSize: 10.5 }}>{s.father_phone}</span>}
+                                                                </div>
+                                                                <div className="d-flex flex-wrap gap-1 mt-1">
+                                                                    {members.length > 0 ? members.map(m => (
+                                                                        <span key={m.student_id} style={{ fontSize: 10, background: '#f1f5f9', color: '#334155', padding: '1px 6px', borderRadius: 6, border: '1px solid #e2e8f0' }}>
+                                                                            {m.student_name} <span style={{ color: '#64748b' }}>({m.class_name})</span>
+                                                                        </span>
+                                                                    )) : (
+                                                                        <span style={{ fontSize: 10.5, color: '#475569' }}>{s.student_name}</span>
+                                                                    )}
+                                                                </div>
+                                                            </td>
+                                                            <td style={{ padding: '9px 12px', fontSize: 11, color: '#475569', maxWidth: 160 }}>{classSummary}</td>
+                                                            {!headId && uniqueHeads.map(h => {
+                                                                const headAmt = s.status === 'trusted'
+                                                                    ? 0
+                                                                    : s.line_items.filter(l => l.head_name === h).reduce((acc, l) => acc + (Number(l.amount) || 0), 0);
+                                                                return (
+                                                                    <td key={h} style={{ padding: '9px 12px', textAlign: 'right', color: headAmt > 0 ? '#1e293b' : '#cbd5e1', fontWeight: headAmt > 0 ? 600 : 400 }}>
+                                                                        {headAmt > 0 ? fmtPKR(headAmt) : '—'}
+                                                                    </td>
+                                                                );
+                                                            })}
+                                                            <td style={{ padding: '9px 12px', textAlign: 'right', color: Number(s.advance_adjusted || 0) > 0 ? '#7e22ce' : '#cbd5e1', fontWeight: Number(s.advance_adjusted || 0) > 0 ? 700 : 400 }}>
+                                                                {Number(s.advance_adjusted || 0) > 0 ? `-${fmtPKR(Number(s.advance_adjusted))}` : '—'}
+                                                            </td>
+                                                            <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 700 }}>{fmtPKR(s.total_amount)}</td>
+                                                            <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 700, color: BRAND.green }}>
+                                                                <div>{fmtPKR(s.paid_amount)}</div>
+                                                                {Number(s.advance_surplus || 0) > 0 && (
+                                                                    <span className="badge rounded-pill" style={{ backgroundColor: '#e0e7ff', color: '#4338ca', border: '1px solid #c7d2fe', fontSize: '0.65rem', fontWeight: 700 }}>
+                                                                        +Adv: {fmtPKR(Number(s.advance_surplus))}
+                                                                    </span>
+                                                                )}
+                                                            </td>
+                                                            <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 700, color: balance > 0 ? BRAND.red : BRAND.green }}>
+                                                                {fmtPKR(balance)}
+                                                            </td>
+                                                            <td style={{ padding: '9px 12px', textAlign: 'right' }}>
+                                                                {Number(s.scheduled_extra_amount || 0) > 0 ? (
+                                                                    <div title={(s.scheduled_extras || []).map(x => `${x.head_name}: Rs ${x.amount}`).join(', ')}>
+                                                                        <span className="badge rounded-pill" style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #bae6fd', fontSize: 10.5, fontWeight: 700 }}>
+                                                                            {fmtPKR(Number(s.scheduled_extra_amount))}
+                                                                        </span>
+                                                                        <div style={{ fontSize: 9.5, color: '#0369a1', marginTop: 2 }}>
+                                                                            {(s.scheduled_extras || []).map(x => x.head_name).slice(0, 2).join(', ')}
+                                                                        </div>
+                                                                    </div>
+                                                                ) : <span style={{ color: '#cbd5e1' }}>—</span>}
+                                                            </td>
+                                                            <td style={{ padding: '9px 12px', textAlign: 'center' }}>
+                                                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
+                                                                    <span style={{
+                                                                        background: badge.bg, color: badge.text, border: `1px solid ${badge.border}`,
+                                                                        padding: '3px 9px', borderRadius: 12, fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase'
+                                                                    }}>
+                                                                        {badge.label}
+                                                                    </span>
+                                                                    {Number(s.advance_balance || 0) > 0 && (
+                                                                        <span style={{ fontSize: 9.5, color: '#4338ca', fontWeight: 600 }}>
+                                                                            Wallet: {fmtPKR(Number(s.advance_balance))}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </tbody>
+                                            <tfoot>
+                                                <tr style={{ background: '#eef2f7' }}>
+                                                    <td colSpan={4} style={{ padding: '11px 12px', fontWeight: 800, fontSize: 13 }}>
+                                                        TOTAL ({filteredSlips.length} families · {filteredSlips.reduce((sum, s) => sum + (s.children_count || 1), 0)} students)
+                                                    </td>
+                                                    {!headId && uniqueHeads.map(h => (
+                                                        <td key={h} style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 700, color: BRAND.dark }}>
+                                                            {fmtPKR(headTotals[h] || 0)}
                                                         </td>
-                                                        <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 700, color: balance > 0 ? BRAND.red : BRAND.green }}>
-                                                            {fmtPKR(balance)}
-                                                        </td>
-                                                        <td style={{ padding: '9px 12px', textAlign: 'center' }}>
-                                                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
+                                                    ))}
+                                                    <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 700, color: '#7e22ce' }}>
+                                                        -{fmtPKR(filteredSlips.reduce((sum, s) => sum + Number(s.advance_adjusted || 0), 0))}
+                                                    </td>
+                                                    <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 800, color: BRAND.dark }}>
+                                                        {fmtPKR(filteredSlips.reduce((sum, s) => sum + s.total_amount, 0))}
+                                                    </td>
+                                                    <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 800, color: BRAND.green }}>
+                                                        {fmtPKR(filteredSlips.reduce((sum, s) => sum + s.paid_amount, 0))}
+                                                    </td>
+                                                    <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 800, color: BRAND.red }}>
+                                                        {fmtPKR(filteredSlips.reduce((sum, s) => sum + (s.balance !== undefined ? s.balance : s.total_amount - s.paid_amount), 0))}
+                                                    </td>
+                                                    <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 700, color: '#0369a1' }}>
+                                                        {fmtPKR(filteredSlips.reduce((sum, s) => sum + Number(s.scheduled_extra_amount || 0), 0))}
+                                                    </td>
+                                                    <td />
+                                                </tr>
+                                            </tfoot>
+                                        </table>
+                                    </div>
+                                ) : (
+                                    <div className="table-responsive">
+                                        <table className="table table-hover align-middle mb-0" style={{ fontSize: 12.2, minWidth: 1080 }}>
+                                            <thead>
+                                                <tr>
+                                                    {['#', 'Adm#', 'Student Name', 'Father Name', 'Family ID', 'Class / Sec'].map(h => (
+                                                        <th key={h} style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', fontSize: 11, textTransform: 'uppercase' }}>{h}</th>
+                                                    ))}
+                                                    <th style={{ background: '#1a4a5e', color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', textAlign: 'right', fontSize: 11, textTransform: 'uppercase' }}>Student Fee</th>
+                                                    <th style={{ background: '#0f766e', color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', textAlign: 'right', fontSize: 11, textTransform: 'uppercase' }}>Extra (Billed / Paid)</th>
+                                                    <th style={{ background: '#0369a1', color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', textAlign: 'right', fontSize: 11, textTransform: 'uppercase' }}>Next-Mo Extra</th>
+                                                    <th style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', textAlign: 'right', fontSize: 11, textTransform: 'uppercase' }}>Family Cash Paid</th>
+                                                    <th style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', whiteSpace: 'nowrap', textAlign: 'right', fontSize: 11, textTransform: 'uppercase' }}>Family Balance</th>
+                                                    <th style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', textAlign: 'center', fontSize: 11, textTransform: 'uppercase' }}>Status</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {filteredStudentRows.map((r, i) => {
+                                                    const badge = statusBadge(r.status);
+                                                    return (
+                                                        <tr key={r.row_key} style={{ background: i % 2 === 0 ? '#fff' : '#f8fafc' }}>
+                                                            <td style={{ padding: '9px 12px', color: '#94a3b8', fontSize: 11 }}>{i + 1}</td>
+                                                            <td style={{ padding: '9px 12px', fontWeight: 600, whiteSpace: 'nowrap' }}>{r.admission_no || '—'}</td>
+                                                            <td style={{ padding: '9px 12px' }}>
+                                                                <div style={{ fontWeight: 700, color: '#1e293b' }}>{r.student_name}</div>
+                                                                <div className="d-flex gap-1 mt-0.5 flex-wrap">
+                                                                    {r.is_family_slip && (
+                                                                        <span style={{ fontSize: 9.5, background: '#f1f5f9', color: '#475569', padding: '1px 6px', borderRadius: 6 }}>
+                                                                            Combined ({r.children_count} kids)
+                                                                        </span>
+                                                                    )}
+                                                                    {r.category?.toLowerCase() === 'trusted' && (
+                                                                        <span style={{ fontSize: 9.5, background: '#f0fdfa', color: '#0f766e', padding: '1px 6px', borderRadius: 6, border: '1px solid #99f6e4' }}>
+                                                                            Trusted
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            </td>
+                                                            <td style={{ padding: '9px 12px', color: '#64748b' }}>
+                                                                <div>{r.father_name || '—'}</div>
+                                                                {r.father_phone && <div style={{ fontSize: 10, color: '#94a3b8' }}>{r.father_phone}</div>}
+                                                            </td>
+                                                            <td style={{ padding: '9px 12px', fontWeight: 600, whiteSpace: 'nowrap', fontSize: 11.5 }}>{r.family_id || '—'}</td>
+                                                            <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>{r.class_name} ({r.section_name})</td>
+                                                            <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 700, color: r.status === 'trusted' ? '#0f766e' : '#1e293b' }}>
+                                                                {r.status === 'trusted' ? (
+                                                                    <span style={{ fontSize: 11 }}>Fee-Free</span>
+                                                                ) : fmtPKR(r.student_tuition_share)}
+                                                            </td>
+                                                            <td style={{ padding: '9px 12px', textAlign: 'right' }}>
+                                                                {r.student_extra_billed > 0 ? (
+                                                                    <div>
+                                                                        <div style={{ fontWeight: 700, color: r.student_extra_pending > 0 ? BRAND.orange : BRAND.green }}>
+                                                                            {fmtPKR(r.student_extra_billed)} / {fmtPKR(r.student_extra_paid)}
+                                                                        </div>
+                                                                        <div style={{ fontSize: 9.5, color: '#475569' }}>{r.student_extra_labels.join(', ')}</div>
+                                                                    </div>
+                                                                ) : <span style={{ color: '#cbd5e1' }}>—</span>}
+                                                            </td>
+                                                            <td style={{ padding: '9px 12px', textAlign: 'right' }}>
+                                                                {r.student_scheduled_extra > 0 ? (
+                                                                    <span className="badge rounded-pill" style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #bae6fd', fontSize: 10.5, fontWeight: 700 }}>
+                                                                        {fmtPKR(r.student_scheduled_extra)}
+                                                                    </span>
+                                                                ) : <span style={{ color: '#cbd5e1' }}>—</span>}
+                                                            </td>
+                                                            <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 700, color: BRAND.green }}>
+                                                                <div>{fmtPKR(r.voucher_paid)}</div>
+                                                                {r.voucher_advance_surplus > 0 && (
+                                                                    <span className="badge rounded-pill" style={{ backgroundColor: '#e0e7ff', color: '#4338ca', fontSize: '0.62rem' }}>
+                                                                        +Adv {fmtPKR(r.voucher_advance_surplus)}
+                                                                    </span>
+                                                                )}
+                                                                {r.voucher_advance_adjusted > 0 && (
+                                                                    <span className="badge rounded-pill ms-1" style={{ backgroundColor: '#f3e8ff', color: '#7e22ce', fontSize: '0.62rem' }}>
+                                                                        Adj {fmtPKR(r.voucher_advance_adjusted)}
+                                                                    </span>
+                                                                )}
+                                                            </td>
+                                                            <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 700, color: r.voucher_balance > 0 ? BRAND.red : BRAND.green }}>
+                                                                {fmtPKR(r.voucher_balance)}
+                                                            </td>
+                                                            <td style={{ padding: '9px 12px', textAlign: 'center' }}>
                                                                 <span style={{
                                                                     background: badge.bg, color: badge.text, border: `1px solid ${badge.border}`,
                                                                     padding: '3px 9px', borderRadius: 12, fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase'
                                                                 }}>
                                                                     {badge.label}
                                                                 </span>
-                                                                {Number(s.advance_balance || 0) > 0 && s.status !== 'advanced' && (
-                                                                    <span style={{ fontSize: 9.5, color: '#4338ca', fontWeight: 600 }}>
-                                                                        Adv: {fmtPKR(s.advance_balance)}
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                        </td>
-                                                    </tr>
-                                                );
-                                            })}
-                                        </tbody>
-                                        <tfoot>
-                                            <tr style={{ background: '#eef2f7' }}>
-                                                <td colSpan={6} style={{ padding: '11px 12px', fontWeight: 800, fontSize: 13 }}>
-                                                    TOTAL ({filteredSlips.length} students)
-                                                </td>
-                                                {!headId && uniqueHeads.map(h => (
-                                                    <td key={h} style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 700, color: BRAND.dark }}>
-                                                        {fmtPKR(headTotals[h] || 0)}
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </tbody>
+                                            <tfoot>
+                                                <tr style={{ background: '#eef2f7' }}>
+                                                    <td colSpan={6} style={{ padding: '11px 12px', fontWeight: 800, fontSize: 12.5 }}>
+                                                        TOTAL ({filteredStudentRows.length} Students across {studentLedgerTotals.uniqueVouchers} Vouchers · {studentLedgerTotals.trustedCount} Trusted)
                                                     </td>
-                                                ))}
-                                                <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 800, color: BRAND.dark }}>
-                                                    {fmtPKR(filteredSlips.reduce((sum, s) => sum + s.total_amount, 0))}
-                                                </td>
-                                                <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 800, color: BRAND.green }}>
-                                                    {fmtPKR(filteredSlips.reduce((sum, s) => sum + s.paid_amount, 0))}
-                                                </td>
-                                                <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 800, color: BRAND.red }}>
-                                                    {fmtPKR(filteredSlips.reduce((sum, s) => sum + (s.balance !== undefined ? s.balance : s.total_amount - s.paid_amount), 0))}
-                                                </td>
-                                                <td />
-                                            </tr>
-                                        </tfoot>
-                                    </table>
-                                </div>
+                                                    <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 800, color: BRAND.dark }}>
+                                                        {fmtPKR(studentLedgerTotals.regularTuition)}
+                                                    </td>
+                                                    <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 700, color: '#0f766e' }}>
+                                                        {fmtPKR(studentLedgerTotals.extraBilled)} / {fmtPKR(studentLedgerTotals.extraPaid)}
+                                                    </td>
+                                                    <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 700, color: '#0369a1' }}>
+                                                        {fmtPKR(studentLedgerTotals.scheduledExtra)}
+                                                    </td>
+                                                    <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 800, color: BRAND.green }}>
+                                                        <div>{fmtPKR(studentLedgerTotals.voucherPaid)}</div>
+                                                        <div style={{ fontSize: 9.5, fontWeight: 600, color: '#64748b' }}>Unique vouchers total</div>
+                                                    </td>
+                                                    <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 800, color: BRAND.red }}>
+                                                        <div>{fmtPKR(studentLedgerTotals.voucherBalance)}</div>
+                                                        <div style={{ fontSize: 9.5, fontWeight: 600, color: '#64748b' }}>Unique vouchers bal</div>
+                                                    </td>
+                                                    <td />
+                                                </tr>
+                                            </tfoot>
+                                        </table>
+                                    </div>
+                                )}
                             </div>
                         </div>
                     </div>

@@ -293,11 +293,13 @@ export default function MonthlyReportPage() {
                     <div class="stat-card" style="border-left:4px solid #16a34a;">
                         <div class="stat-label">Tuition Collected</div>
                         <div class="stat-val" style="color:#16a34a;">${fmtPKR(summary.total_collected)}</div>
-                        <div style="font-size:9px;color:#15803d;font-weight:700;">Rate: ${summary.collection_rate}%</div>
+                        ${(summary.total_advance_adjusted || 0) > 0 ? `<div style="font-size:9px;color:#7e22ce;font-weight:700;">+Adv Adj: ${fmtPKR(summary.total_advance_adjusted)}</div>` : ''}
+                        <div style="font-size:9px;color:#15803d;font-weight:700;">Settled Rate: ${summary.collection_rate}%</div>
                     </div>
                     <div class="stat-card" style="border-left:4px solid #dc2626;">
                         <div class="stat-label">Remaining Dues</div>
                         <div class="stat-val" style="color:#dc2626;">${fmtPKR(summary.total_remaining)}</div>
+                        ${(summary.total_advance_adjusted || 0) > 0 ? `<div style="font-size:9px;color:#64748b;font-weight:600;">After Adv. Adj.</div>` : ''}
                     </div>
                     <div class="stat-card" style="border-left:4px solid #ea580c;">
                         <div class="stat-label">Monthly Expenses</div>
@@ -350,7 +352,7 @@ export default function MonthlyReportPage() {
 
     // Export Excel
     const doExportExcel = () => {
-        const ths = ['#', 'Family ID', 'Student Name', 'Father Name', 'Father Phone', 'Class', 'Section', 'Tuition Billed', 'Tuition Paid', 'Remaining Dues', 'Status']
+        const ths = ['#', 'Family ID', 'Student Name', 'Father Name', 'Father Phone', 'Class', 'Section', 'Tuition Billed', 'Tuition Paid', 'Advance Adjusted', 'Remaining Dues', 'Status']
             .map(h => `<th style="background:#0f766e;color:#fff;padding:8px;font-size:11px">${h}</th>`).join('');
 
         const trs = filteredFamilies.map((f, i) => `
@@ -364,6 +366,7 @@ export default function MonthlyReportPage() {
                 <td>${f.section_name || ''}</td>
                 <td>${f.tuition_billed}</td>
                 <td>${f.tuition_paid}</td>
+                <td>${f.tuition_advance_applied ?? f.advance_adjusted ?? 0}</td>
                 <td>${f.tuition_remaining}</td>
                 <td>${f.payment_status.toUpperCase()}</td>
             </tr>
@@ -379,10 +382,10 @@ export default function MonthlyReportPage() {
 
     // Export CSV
     const doExportCSV = () => {
-        const headers = ['#', 'Family ID', 'Student Name', 'Father Name', 'Father Phone', 'Class', 'Section', 'Tuition Billed', 'Tuition Paid', 'Remaining Dues', 'Status'];
+        const headers = ['#', 'Family ID', 'Student Name', 'Father Name', 'Father Phone', 'Class', 'Section', 'Tuition Billed', 'Tuition Paid', 'Advance Adjusted', 'Remaining Dues', 'Status'];
         const rows = filteredFamilies.map((f, i) => [
             i + 1, f.family_id || '', f.student_name || '', f.father_name || '', f.father_phone || '',
-            f.class_name || '', f.section_name || '', f.tuition_billed, f.tuition_paid, f.tuition_remaining, f.payment_status.toUpperCase()
+            f.class_name || '', f.section_name || '', f.tuition_billed, f.tuition_paid, f.tuition_advance_applied ?? f.advance_adjusted ?? 0, f.tuition_remaining, f.payment_status.toUpperCase()
         ]);
         const esc = (v: any) => `"${String(v).replace(/"/g, '""')}"`;
         const lines = [headers.map(esc).join(','), ...rows.map(r => r.map(esc).join(','))];
@@ -546,6 +549,11 @@ export default function MonthlyReportPage() {
                             </div>
                         </div>
                         <h3 className="fw-black mb-1 text-success" style={{ letterSpacing: '-0.5px', fontSize: 'clamp(1rem, 2.2vw, 1.5rem)' }}>{fmtPKR(summary.total_collected)}</h3>
+                        {(summary.total_advance_adjusted || 0) > 0 && (
+                            <div className="fw-bold mb-1" style={{ fontSize: 10, color: '#7e22ce' }}>
+                                <i className="bi bi-arrow-repeat me-1"></i>+Adv Adj: {fmtPKR(summary.total_advance_adjusted)}
+                            </div>
+                        )}
                         {(summary.total_advance_collected || 0) > 0 && (
                             <div className="fw-bold mb-1" style={{ fontSize: 10, color: '#4338ca' }}>
                                 <i className="bi bi-wallet2 me-1"></i>+Adv Surplus: {fmtPKR(summary.total_advance_collected)}
@@ -572,7 +580,9 @@ export default function MonthlyReportPage() {
                             </div>
                         </div>
                         <h3 className="fw-black mb-1 text-danger" style={{ letterSpacing: '-0.5px', fontSize: 'clamp(1rem, 2.2vw, 1.5rem)' }}>{fmtPKR(summary.total_remaining)}</h3>
-                        <span className="text-muted small d-none d-sm-inline" style={{ fontSize: 11 }}>Uncollected Tuition Balance</span>
+                        <span className="text-muted small d-none d-sm-inline" style={{ fontSize: 11 }}>
+                            {(summary.total_advance_adjusted || 0) > 0 ? 'Uncollected (After Adv. Adj.)' : 'Uncollected Tuition Balance'}
+                        </span>
                     </div>
                 </div>
 
