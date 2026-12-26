@@ -194,6 +194,8 @@ export function NotificationBell({ role = 'all', familyId = '', userId = '', stu
                 return { icon: 'bi-person-badge-fill', bg: '#fdf2f8', color: '#ec4899' };
             case 'announcement':
                 return { icon: 'bi-megaphone-fill', bg: '#e0f2fe', color: '#0284c7' };
+            case 'document':
+                return { icon: 'bi-file-earmark-text-fill', bg: '#ecfeff', color: '#215E61' };
             default:
                 return { icon: 'bi-bell-fill', bg: '#fff7ed', color: '#f97316' };
         }

@@ -65,6 +65,7 @@ import 'ckeditor5/ckeditor5.css';
 import { useAuth } from '@/contexts/AuthContext';
 import { showToast } from '@/utils/toastHelper';
 import { PLAN_API, STATUS_STYLE, downloadBlob, exportHtmlAsDoc, isPlanningLead, planGet, planSend, planUrl } from './api';
+import { PublishFileModal } from './PublishFileModal';
 import './planning.css';
 
 type CkEditor = {
@@ -360,6 +361,8 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
     const [page, setPage] = useState({ size: 'a4', orient: 'portrait', margin: 18, columns: 1, bg: '#ffffff', showRuler: true, zoom: 100 });
     const [chrome, setChrome] = useState({ header: '', footer: '', pageNumbers: false });
     const [comment, setComment] = useState('');
+    const [publishOpen, setPublishOpen] = useState(false);
+    const [publishing, setPublishing] = useState(false);
 
     const config = useMemo(() => editorConfig(user?.id), [user?.id]);
 
@@ -656,6 +659,9 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
                         {['draft', 'rejected'].includes(paper.status) && (
                             <button type="button" className="pln-doc-send" onClick={submit}>Send for approval</button>
                         )}
+                        {lead && paper.status === 'approved' && (
+                            <button type="button" className="pln-doc-send" onClick={() => setPublishOpen(true)}>Publish</button>
+                        )}
                         {lead && ['submitted', 'in_review', 'approved', 'published'].includes(paper.status) && (
                             <button type="button" className="btn btn-sm btn-outline-danger" onClick={sendBack}>Send back</button>
                         )}
@@ -927,6 +933,36 @@ export function PaperEditor({ documentId, templateId }: { documentId?: string; t
                     </aside>
                 )}
             </div>
+            <PublishFileModal
+                open={publishOpen}
+                file={paper}
+                classes={meta.classes || []}
+                sections={meta.sections || []}
+                busy={publishing}
+                onClose={() => !publishing && setPublishOpen(false)}
+                onConfirm={async (payload) => {
+                    const id = paper.document_id || documentId;
+                    if (!user?.id || !id) return;
+                    setPublishing(true);
+                    try {
+                        await save();
+                        const next = await planSend(`/planning/documents/${id}/publish`, 'POST', user.id, payload);
+                        setPaper((p: any) => ({ ...p, ...next }));
+                        setPublishOpen(false);
+                        showToast.success(
+                            payload.share_with_students
+                                ? (payload.visible_when === 'scheduled'
+                                    ? 'Published. Students will see it at the scheduled time.'
+                                    : 'Published. Students have been notified.')
+                                : 'Published. Ready to print.'
+                        );
+                    } catch (e: any) {
+                        showToast.error(e.message);
+                    } finally {
+                        setPublishing(false);
+                    }
+                }}
+            />
         </div>
     );
 }

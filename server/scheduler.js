@@ -471,6 +471,20 @@ const initScheduler = async () => {
         activeTasks.push(announcementTask);
         console.log('[Announcements] Minute publisher/expiry schedule initialized.');
 
+        const { releaseDueStudentFiles } = require('./routes/planning');
+        const runStudentFiles = async () => {
+            try {
+                const n = await releaseDueStudentFiles();
+                if (n) console.log(`[Planning] Released ${n} scheduled student file notice(s)`);
+            } catch (err) {
+                console.error('[Planning] Student file scheduler error:', err.message);
+            }
+        };
+        await runStudentFiles();
+        const studentFileTask = cron.schedule('* * * * *', runStudentFiles);
+        activeTasks.push(studentFileTask);
+        console.log('[Planning] Minute student-file release schedule initialized.');
+
     } catch (err) {
         console.error('[Scheduler System] Error initializing schedulers:', err.message);
     }

@@ -6,6 +6,7 @@ import { notify } from '@/app/utils/notify';
 import { useAuth } from '@/contexts/AuthContext';
 import { API } from './shared';
 import DashboardTimetable from './DashboardTimetable';
+import { planGet } from '@/components/planning/api';
 import { NotificationBell } from '../notifications/NotificationBell';
 import { OfflineStorage } from '@/utils/offlineStorage';
 import { apiCache } from '@/utils/apiCache';
@@ -18,6 +19,9 @@ export default function StudentDashboard({ user }: { user: any }) {
     const [loadingSiblings, setLoadingSiblings] = useState(false);
     const [loading, setLoading] = useState(true);
     const [activeTab, setActiveTab] = useState('overview');
+    const [schoolFiles, setSchoolFiles] = useState<any[]>([]);
+    const [schoolFile, setSchoolFile] = useState<any>(null);
+    const [filesLoading, setFilesLoading] = useState(false);
     const router = useRouter();
     const { hasPermission } = useAuth();
 
@@ -106,6 +110,23 @@ export default function StudentDashboard({ user }: { user: any }) {
     const fmt = (n: any) => new Intl.NumberFormat('en-PK', {
         style: 'currency', currency: 'PKR', minimumFractionDigits: 0
     }).format(parseFloat(n?.toString() || '0'));
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const t = new URLSearchParams(window.location.search).get('tab');
+        if (t) setActiveTab(t);
+    }, []);
+
+    useEffect(() => {
+        if (!user?.id || !currentId || activeTab !== 'documents') return;
+        let alive = true;
+        setFilesLoading(true);
+        planGet<any[]>('/planning/student-files', user.id, { student_id: currentId })
+            .then(rows => { if (alive) setSchoolFiles(Array.isArray(rows) ? rows : []); })
+            .catch(() => { if (alive) setSchoolFiles([]); })
+            .finally(() => { if (alive) setFilesLoading(false); });
+        return () => { alive = false; };
+    }, [user?.id, currentId, activeTab]);
 
     useEffect(() => {
         if (!user || currentId) return;
@@ -1869,6 +1890,52 @@ export default function StudentDashboard({ user }: { user: any }) {
 
                                 {activeTab === 'documents' && (
                                     <div className="animate__animated animate__fadeIn">
+                                        <h5 className="fw-bold mb-3 text-dark border-start border-4 border-primary ps-3">School files</h5>
+                                        {filesLoading ? (
+                                            <div className="text-center py-4 text-muted">
+                                                <span className="spinner-border spinner-border-sm me-2" />Loading files…
+                                            </div>
+                                        ) : schoolFiles.length === 0 ? (
+                                            <div className="bg-white p-4 rounded-4 shadow-sm text-muted text-center mb-4">
+                                                <i className="bi bi-journal-richtext fs-2 d-block mb-2 opacity-50" />
+                                                No school files have been shared with your class yet.
+                                            </div>
+                                        ) : (
+                                            <div className="row g-3 mb-4">
+                                                {schoolFiles.map((doc: any) => (
+                                                    <div className="col-md-4" key={doc.document_id}>
+                                                        <div className="card h-100 border-0 shadow-sm">
+                                                            <div className="card-body p-4">
+                                                                <div className="d-flex align-items-start gap-3">
+                                                                    <div className="rounded-3 d-flex align-items-center justify-content-center" style={{ width: 42, height: 42, background: '#ecfeff', color: '#215E61' }}>
+                                                                        <i className="bi bi-file-earmark-text-fill fs-5" />
+                                                                    </div>
+                                                                    <div className="min-w-0">
+                                                                        <h6 className="fw-bold mb-1 text-truncate">{doc.title}</h6>
+                                                                        <div className="small text-muted text-capitalize">{doc.paper_type || 'file'}</div>
+                                                                        <div className="small text-muted">{[doc.class_name, doc.section_name].filter(Boolean).join(' · ')}</div>
+                                                                    </div>
+                                                                </div>
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-sm btn-outline-primary mt-3"
+                                                                    onClick={async () => {
+                                                                        try {
+                                                                            const full = await planGet<any>(`/planning/student-files/${doc.document_id}`, user.id, { student_id: currentId || undefined });
+                                                                            setSchoolFile(full);
+                                                                        } catch { setSchoolFile(doc); }
+                                                                    }}
+                                                                >
+                                                                    View file
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+
+                                        <h5 className="fw-bold mb-3 mt-2 text-dark border-start border-4 border-primary ps-3">Uploaded documents</h5>
                                         <div className="row g-3">
                                             {student.documents && (JSON.parse(student.documents).map((doc: string, i: number) => (
                                                 <div className="col-md-4" key={i}>
@@ -1882,12 +1949,37 @@ export default function StudentDashboard({ user }: { user: any }) {
                                                 </div>
                                             )))}
                                             {(!student.documents || JSON.parse(student.documents).length === 0) && (
-                                                <div className="text-center p-5 text-muted">
+                                                <div className="text-center p-4 text-muted">
                                                     <i className="bi bi-folder-x fs-1 opacity-50"></i>
-                                                    <p className="mt-2">No documents uploaded</p>
+                                                    <p className="mt-2 mb-0">No documents uploaded</p>
                                                 </div>
                                             )}
                                         </div>
+
+                                        {schoolFile && (
+                                            <div className="modal-backdrop fade show" style={{ zIndex: 1040 }} onClick={() => setSchoolFile(null)} />
+                                        )}
+                                        {schoolFile && (
+                                            <div className="modal fade show d-block" tabIndex={-1} style={{ zIndex: 1050 }}>
+                                                <div className="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+                                                    <div className="modal-content border-0 shadow-lg">
+                                                        <div className="modal-header" style={{ background: '#215E61', color: '#fff' }}>
+                                                            <h5 className="modal-title">{schoolFile.title}</h5>
+                                                            <button className="btn-close btn-close-white" onClick={() => setSchoolFile(null)} />
+                                                        </div>
+                                                        <div className="modal-body bg-light">
+                                                            <div className="bg-white p-4 rounded-3" dangerouslySetInnerHTML={{ __html: schoolFile.content_html || '<p class="text-muted">Open this file to read it.</p>' }} />
+                                                        </div>
+                                                        <div className="modal-footer">
+                                                            <button type="button" className="btn btn-outline-secondary" onClick={() => setSchoolFile(null)}>Close</button>
+                                                            {schoolFile.content_html && (
+                                                                <button type="button" className="btn" style={{ background: '#215E61', color: '#fff' }} onClick={() => window.print()}>Print</button>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                             </div>

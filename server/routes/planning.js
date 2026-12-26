@@ -7,6 +7,29 @@ const fs = require('fs');
 const { getActorContext } = require('../utils/announcementsEngine');
 const { notifyUser, notifyPermission } = require('../utils/notify');
 
+let shareColumnsReady = false;
+async function ensureShareColumns() {
+    if (shareColumnsReady) return;
+    const alters = [
+        `ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS share_with_students BOOLEAN DEFAULT FALSE`,
+        `ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS share_scope VARCHAR(20)`,
+        `ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS share_class_id INTEGER`,
+        `ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS share_section_id INTEGER`,
+        `ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS student_visible_at TIMESTAMP`,
+        `ALTER TABLE planning_documents ADD COLUMN IF NOT EXISTS student_notified_at TIMESTAMP`,
+        `CREATE INDEX IF NOT EXISTS idx_planning_docs_student_share ON planning_documents (status, share_with_students, student_visible_at)`,
+    ];
+    for (const sql of alters) {
+        await pool.query(sql);
+    }
+    shareColumnsReady = true;
+}
+
+router.use(async (_req, _res, next) => {
+    try { await ensureShareColumns(); } catch (e) { console.error('planning share columns', e.message); }
+    next();
+});
+
 const STEPS = ['coordinator', 'vice_principal', 'principal', 'admin'];
 const STEP_LABEL = {
     coordinator: 'Coordinator',
@@ -109,6 +132,124 @@ function docRow(r) {
         ...r,
         step_label: r.current_step ? STEP_LABEL[r.current_step] || r.current_step : null,
     };
+}
+
+function parseShareOptions(body, doc) {
+    const raw = body?.share_with_students;
+    const share = raw === true || raw === 'true' || raw === 1 || raw === '1';
+    if (!share) {
+        return {
+            share_with_students: false,
+            share_scope: null,
+            share_class_id: null,
+            share_section_id: null,
+            student_visible_at: null,
+        };
+    }
+    let scope = String(body.share_scope || '').toLowerCase();
+    if (!['all', 'class', 'section'].includes(scope)) {
+        if (doc.section_id) scope = 'section';
+        else if (doc.class_id) scope = 'class';
+        else scope = 'all';
+    }
+    const classId = intOrNull(body.share_class_id) || intOrNull(doc.class_id);
+    const sectionId = intOrNull(body.share_section_id) || (scope === 'section' ? intOrNull(doc.section_id) : null);
+    if (scope === 'class' && !classId) {
+        throw new Error('Select a class to share this file with');
+    }
+    if (scope === 'section' && (!classId || !sectionId)) {
+        throw new Error('Select class and section to share this file with');
+    }
+    const when = String(body.visible_when || body.schedule_mode || 'now').toLowerCase();
+    let visibleAt = new Date();
+    if (when === 'scheduled' || (body.student_visible_at && when !== 'now')) {
+        const parsed = new Date(body.student_visible_at);
+        if (Number.isNaN(parsed.getTime())) {
+            throw new Error('Choose a valid date and time for students to see this file');
+        }
+        visibleAt = parsed;
+    }
+    return {
+        share_with_students: true,
+        share_scope: scope,
+        share_class_id: scope === 'all' ? null : classId,
+        share_section_id: scope === 'section' ? sectionId : null,
+        student_visible_at: visibleAt,
+    };
+}
+
+function studentShareWhere(alias, classId, sectionId, startIdx) {
+    const a = alias || 'd';
+    const params = [];
+    let sql = `
+        ${a}.status = 'published'
+        AND COALESCE(${a}.share_with_students, FALSE) = TRUE
+        AND (${a}.student_visible_at IS NULL OR ${a}.student_visible_at <= NOW())
+        AND (
+            ${a}.share_scope = 'all'
+            OR (${a}.share_scope = 'class' AND $${startIdx}::int IS NOT NULL AND COALESCE(${a}.share_class_id, ${a}.class_id) = $${startIdx})
+            OR (${a}.share_scope = 'section' AND $${startIdx}::int IS NOT NULL AND COALESCE(${a}.share_class_id, ${a}.class_id) = $${startIdx}
+                AND $${startIdx + 1}::int IS NOT NULL AND COALESCE(${a}.share_section_id, ${a}.section_id) = $${startIdx + 1})
+        )
+    `;
+    params.push(classId || null, sectionId || null);
+    return { sql, params };
+}
+
+async function notifyStudentsForDocument(doc) {
+    if (!doc || !doc.share_with_students || doc.student_notified_at) return 0;
+    const visibleAt = doc.student_visible_at ? new Date(doc.student_visible_at) : new Date(0);
+    if (visibleAt.getTime() > Date.now() + 5000) return 0;
+
+    const kind = String(doc.paper_type || 'file').replace(/_/g, ' ');
+    const title = 'New document published for you';
+    const message = `A new ${kind} "${doc.title}" has been published for you. Open Documents on your dashboard to view it.`;
+    const params = [title, message];
+    let where = `LOWER(COALESCE(s.status, 'Active')) = 'active'`;
+    const classId = doc.share_class_id || doc.class_id;
+    const sectionId = doc.share_section_id || doc.section_id;
+    if (doc.share_scope === 'class' && classId) {
+        params.push(classId);
+        where += ` AND s.class_id = $${params.length}`;
+    } else if (doc.share_scope === 'section') {
+        if (classId) { params.push(classId); where += ` AND s.class_id = $${params.length}`; }
+        if (sectionId) { params.push(sectionId); where += ` AND s.section_id = $${params.length}`; }
+    }
+
+    const inserted = await pool.query(
+        `INSERT INTO notifications
+            (user_id, family_id, student_id, role, required_permission, type, title, message, link, is_read, created_at)
+         SELECT s.user_id, NULL, s.student_id, 'student', NULL, 'document', $1, $2, '/?tab=documents', FALSE, NOW()
+         FROM students s
+         WHERE ${where}`,
+        params
+    );
+    await pool.query(
+        `UPDATE planning_documents SET student_notified_at = NOW() WHERE document_id = $1`,
+        [doc.document_id]
+    );
+    return inserted.rowCount || 0;
+}
+
+async function releaseDueStudentFiles() {
+    try {
+        await ensureShareColumns();
+        const due = await pool.query(
+            `SELECT * FROM planning_documents
+             WHERE status = 'published'
+               AND COALESCE(share_with_students, FALSE) = TRUE
+               AND student_notified_at IS NULL
+               AND (student_visible_at IS NULL OR student_visible_at <= NOW())`
+        );
+        let n = 0;
+        for (const doc of due.rows) {
+            n += await notifyStudentsForDocument(doc);
+        }
+        return n;
+    } catch (err) {
+        console.error('releaseDueStudentFiles', err.message);
+        return 0;
+    }
 }
 
 async function logReview(client, documentId, action, step, comment, actorId) {
@@ -375,6 +516,8 @@ router.get('/documents', async (req, res) => {
             `SELECT d.document_id, d.title, d.paper_type, d.academic_year_id, d.class_id, d.section_id,
                     d.subject_id, d.template_id, d.total_marks, d.duration_minutes, d.status, d.current_step,
                     d.reject_reason, d.created_by, d.submitted_at, d.published_at, d.updated_at, d.created_at,
+                    d.share_with_students, d.share_scope, d.share_class_id, d.share_section_id,
+                    d.student_visible_at, d.student_notified_at,
                     c.class_name, s.section_name, sub.subject_name,
                     u.full_name AS created_by_name, ay.year_name
              FROM planning_documents d
@@ -614,14 +757,30 @@ router.post('/documents/:id/publish', async (req, res) => {
         if (doc.status !== 'approved' && stepForRole(ctx) !== 'admin' && ctx.roleLevel < 95) {
             return res.status(400).json({ error: 'Only Admin / Principal can publish before final approval' });
         }
+        let share;
+        try {
+            share = parseShareOptions(req.body || {}, doc);
+        } catch (e) {
+            return res.status(400).json({ error: e.message });
+        }
         const uid = ctx.userId || ctx.id;
         const r = await pool.query(
             `UPDATE planning_documents
-             SET status = 'published', current_step = NULL, published_at = NOW(), updated_at = NOW()
+             SET status = 'published', current_step = NULL, published_at = NOW(), updated_at = NOW(),
+                 share_with_students = $2, share_scope = $3, share_class_id = $4, share_section_id = $5,
+                 student_visible_at = $6, student_notified_at = NULL
              WHERE document_id = $1 RETURNING *`,
-            [req.params.id]
+            [
+                req.params.id,
+                share.share_with_students,
+                share.share_scope,
+                share.share_class_id,
+                share.share_section_id,
+                share.student_visible_at,
+            ]
         );
         await logReview(pool, doc.document_id, 'publish', 'admin', req.body?.comment, uid);
+        const fresh = r.rows[0];
         if (doc.created_by) {
             await notifyUser(doc.created_by, {
                 type: 'exam_approval',
@@ -630,7 +789,15 @@ router.post('/documents/:id/publish', async (req, res) => {
                 link: '/planning/papers/print',
             });
         }
-        res.json(docRow(r.rows[0]));
+        let student_notices = 0;
+        if (fresh.share_with_students) {
+            try {
+                student_notices = await notifyStudentsForDocument(fresh);
+            } catch (e) {
+                console.error('publish student notify', e.message);
+            }
+        }
+        res.json({ ...docRow(fresh), student_notices });
     } catch (err) {
         console.error('POST /planning/documents/:id/publish', err.message);
         res.status(500).json({ error: err.message || 'Server Error' });
@@ -662,7 +829,8 @@ router.post('/documents/:id/reject', async (req, res) => {
         const uid = ctx.userId || ctx.id;
         const r = await pool.query(
             `UPDATE planning_documents
-             SET status = 'rejected', reject_reason = $2, current_step = NULL, updated_at = NOW()
+             SET status = 'rejected', reject_reason = $2, current_step = NULL, updated_at = NOW(),
+                 student_notified_at = NULL
              WHERE document_id = $1 RETURNING *`,
             [req.params.id, reason]
         );
@@ -835,6 +1003,92 @@ router.get('/my-timetable', async (req, res) => {
         });
     } catch (err) {
         console.error('GET /planning/my-timetable', err.message);
+        res.status(500).json({ error: 'Server Error' });
+    }
+});
+
+router.get('/student-files', async (req, res) => {
+    try {
+        const ctx = await requireActor(req, res);
+        if (!ctx) return;
+        const qStudentId = intOrNull(req.query.student_id);
+        let classId = ctx.classId;
+        let sectionId = ctx.sectionId;
+        if (qStudentId) {
+            const stu = await pool.query(
+                `SELECT student_id, class_id, section_id, family_id, user_id
+                 FROM students WHERE student_id = $1`,
+                [qStudentId]
+            );
+            const row = stu.rows[0];
+            const allowed = row && (
+                Number(row.user_id) === Number(ctx.userId)
+                || Number(row.student_id) === Number(ctx.studentId)
+                || (ctx.familyId && row.family_id && String(row.family_id) === String(ctx.familyId))
+                || ctx.isStudent
+                || ctx.dashboardAccess === 'student'
+            );
+            if (allowed) {
+                classId = row.class_id;
+                sectionId = row.section_id;
+            } else if (row) {
+                return res.status(403).json({ error: 'Forbidden' });
+            }
+        }
+        const { sql, params } = studentShareWhere('d', classId, sectionId, 1);
+        const r = await pool.query(
+            `SELECT d.document_id, d.title, d.paper_type, d.published_at, d.student_visible_at,
+                    d.share_scope, d.total_marks, d.duration_minutes,
+                    c.class_name, s.section_name, sub.subject_name
+             FROM planning_documents d
+             LEFT JOIN classes c ON COALESCE(d.share_class_id, d.class_id) = c.class_id
+             LEFT JOIN sections s ON COALESCE(d.share_section_id, d.section_id) = s.section_id
+             LEFT JOIN subjects sub ON d.subject_id = sub.subject_id
+             WHERE ${sql}
+             ORDER BY COALESCE(d.student_visible_at, d.published_at) DESC NULLS LAST
+             LIMIT 200`,
+            params
+        );
+        res.json(r.rows);
+    } catch (err) {
+        console.error('GET /planning/student-files', err.message);
+        res.status(500).json({ error: 'Server Error' });
+    }
+});
+
+router.get('/student-files/:id', async (req, res) => {
+    try {
+        const ctx = await requireActor(req, res);
+        if (!ctx) return;
+        const qStudentId = intOrNull(req.query.student_id) || ctx.studentId;
+        let classId = ctx.classId;
+        let sectionId = ctx.sectionId;
+        if (qStudentId) {
+            const stu = await pool.query(
+                `SELECT class_id, section_id FROM students WHERE student_id = $1`,
+                [qStudentId]
+            );
+            if (stu.rows[0]) {
+                classId = stu.rows[0].class_id;
+                sectionId = stu.rows[0].section_id;
+            }
+        }
+        const { sql, params } = studentShareWhere('d', classId, sectionId, 2);
+        const r = await pool.query(
+            `SELECT d.document_id, d.title, d.paper_type, d.content_html, d.published_at,
+                    d.student_visible_at, d.share_scope, d.total_marks, d.duration_minutes,
+                    c.class_name, s.section_name, sub.subject_name
+             FROM planning_documents d
+             LEFT JOIN classes c ON COALESCE(d.share_class_id, d.class_id) = c.class_id
+             LEFT JOIN sections s ON COALESCE(d.share_section_id, d.section_id) = s.section_id
+             LEFT JOIN subjects sub ON d.subject_id = sub.subject_id
+             WHERE d.document_id = $1 AND ${sql}`,
+            [req.params.id, ...params]
+        );
+        if (!r.rows[0]) return res.status(404).json({ error: 'File is not available' });
+        res.json(r.rows[0]);
+    } catch (err) {
+        console.error('GET /planning/student-files/:id', err.message);
         res.status(500).json({ error: 'Server Error' });
     }
 });
@@ -1021,3 +1275,4 @@ router.get('/clashes', async (req, res) => {
 });
 
 module.exports = router;
+module.exports.releaseDueStudentFiles = releaseDueStudentFiles;

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { PlanningShell } from '@/components/planning/PlanningShell';
 import { STATUS_STYLE, planGet, planSend } from '@/components/planning/api';
+import { PublishFileModal } from '@/components/planning/PublishFileModal';
 import { showToast } from '@/utils/toastHelper';
 
 export default function PaperApprovalsPage() {
@@ -12,6 +13,9 @@ export default function PaperApprovalsPage() {
     const [rows, setRows] = useState<any[]>([]);
     const [reason, setReason] = useState('');
     const [active, setActive] = useState<any>(null);
+    const [publishTarget, setPublishTarget] = useState<any>(null);
+    const [publishing, setPublishing] = useState(false);
+    const [meta, setMeta] = useState<any>({ classes: [], sections: [] });
     const [q, setQ] = useState('');
 
     const load = async () => {
@@ -20,7 +24,11 @@ export default function PaperApprovalsPage() {
         setRows(all.filter(d => ['submitted', 'in_review', 'approved', 'published'].includes(d.status)));
     };
 
-    useEffect(() => { load().catch(e => showToast.error(e.message)); }, [user?.id]);
+    useEffect(() => {
+        load().catch(e => showToast.error(e.message));
+        if (!user?.id) return;
+        planGet<any>('/planning/meta', user.id).then(setMeta).catch(() => {});
+    }, [user?.id]);
 
     const visible = useMemo(() => {
         const term = q.trim().toLowerCase();
@@ -29,16 +37,13 @@ export default function PaperApprovalsPage() {
             .filter(Boolean).some((v: string) => String(v).toLowerCase().includes(term)));
     }, [rows, q]);
 
-    const act = async (id: number, action: 'approve' | 'reject' | 'publish') => {
+    const act = async (id: number, action: 'approve' | 'reject') => {
         if (!user?.id) return;
         try {
             if (action === 'reject') {
                 if (!reason.trim()) { showToast.error('Write why it was rejected'); return; }
                 await planSend(`/planning/documents/${id}/reject`, 'POST', user.id, { reason });
                 showToast.success('Rejected. Author has been notified.');
-            } else if (action === 'publish') {
-                await planSend(`/planning/documents/${id}/publish`, 'POST', user.id, {});
-                showToast.success('Published. Ready to print.');
             } else {
                 await planSend(`/planning/documents/${id}/approve`, 'POST', user.id, { comment: reason });
                 showToast.success('Approved. Moved to the next reviewer.');
@@ -71,7 +76,14 @@ export default function PaperApprovalsPage() {
                             const st = STATUS_STYLE[r.status] || STATUS_STYLE.draft;
                             return (
                                 <tr key={r.document_id}>
-                                    <td className="fw-semibold">{r.title}</td>
+                                    <td className="fw-semibold">
+                                        {r.title}
+                                        {r.share_with_students && (
+                                            <span className="pln-chip ms-2" style={{ background: '#ecfeff', color: '#0e7490' }}>
+                                                {r.student_notified_at ? 'Shared' : 'Scheduled'}
+                                            </span>
+                                        )}
+                                    </td>
                                     <td>{[r.class_name, r.section_name].filter(Boolean).join(' / ') || '-'}</td>
                                     <td>{r.step_label || '-'}</td>
                                     <td><span className="pln-chip" style={{ background: st.bg, color: st.color }}>{st.label}</span></td>
@@ -82,7 +94,7 @@ export default function PaperApprovalsPage() {
                                             <button type="button" className="btn btn-sm pln-btn-teal me-1" onClick={() => act(r.document_id, 'approve')}>Approve</button>
                                         )}
                                         {r.status === 'approved' && (
-                                            <button type="button" className="btn btn-sm pln-btn-teal me-1" onClick={() => act(r.document_id, 'publish')}>Publish</button>
+                                            <button type="button" className="btn btn-sm pln-btn-teal me-1" onClick={() => setPublishTarget(r)}>Publish</button>
                                         )}
                                         <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setActive(r)}>
                                             {r.status === 'published' ? 'Send back' : 'Reject'}
@@ -102,6 +114,35 @@ export default function PaperApprovalsPage() {
                     <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setActive(null)}>Cancel</button>
                 </div>
             )}
+            <PublishFileModal
+                open={!!publishTarget}
+                file={publishTarget}
+                classes={meta.classes || []}
+                sections={meta.sections || []}
+                busy={publishing}
+                onClose={() => !publishing && setPublishTarget(null)}
+                onConfirm={async (payload) => {
+                    if (!user?.id || !publishTarget) return;
+                    setPublishing(true);
+                    try {
+                        await planSend(`/planning/documents/${publishTarget.document_id}/publish`, 'POST', user.id, payload);
+                        const shared = payload.share_with_students;
+                        showToast.success(
+                            shared
+                                ? (payload.visible_when === 'scheduled'
+                                    ? 'Published. Students will see it at the scheduled time.'
+                                    : 'Published. Students have been notified.')
+                                : 'Published. Ready to print.'
+                        );
+                        setPublishTarget(null);
+                        load();
+                    } catch (e: any) {
+                        showToast.error(e.message);
+                    } finally {
+                        setPublishing(false);
+                    }
+                }}
+            />
         </PlanningShell>
     );
 }
