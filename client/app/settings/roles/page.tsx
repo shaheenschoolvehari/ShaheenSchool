@@ -158,6 +158,15 @@ const PAGE_TREE: Record<string, ModuleDef> = {
             { key: 'expenses.edit', label: 'Edit Expense', icon: 'bi-pencil-square', desc: 'Edit expense entries' },
         ],
     },
+    income: {
+        label: 'Income', icon: 'bi-cash-stack', color: '#16a34a',
+        pages: [
+            { key: 'income.heads', label: 'Income Heads', icon: 'bi-tags', desc: 'Define and manage income heads' },
+            { key: 'income.list', label: 'Income List', icon: 'bi-list-check', desc: 'Browse month-wise income records' },
+            { key: 'income.add', label: 'Add Income', icon: 'bi-plus-square', desc: 'Record a new income entry' },
+            { key: 'income.edit', label: 'Edit Income', icon: 'bi-pencil-square', desc: 'Edit income entries' },
+        ],
+    },
     attendance: {
         label: 'Attendance', icon: 'bi-calendar-check', color: '#14b8a6',
         pages: [
@@ -182,6 +191,7 @@ const PAGE_TREE: Record<string, ModuleDef> = {
             { key: 'reports.students', label: 'Student Reports', icon: 'bi-person-lines-fill', desc: 'Student-related report views' },
             { key: 'reports.results', label: 'Result Reports', icon: 'bi-bar-chart-steps', desc: 'Exam result reports' },
             { key: 'reports.expenses', label: 'Expense Reports', icon: 'bi-graph-down', desc: 'Financial expense summaries' },
+            { key: 'reports.income', label: 'Income Reports', icon: 'bi-graph-up-arrow', desc: 'Financial income summaries' },
             { key: 'reports.family-fee', label: 'Family Fee Reports', icon: 'bi-people-fill', desc: 'Family fee summary reports' },
             { key: 'reports.defaulters', label: 'Defaulters Report', icon: 'bi-exclamation-diamond-fill', desc: 'Fee defaulters by month or custom date range with printable remarks column' },
             { key: 'reports.admission', label: 'Admission Reports', icon: 'bi-person-badge-fill', desc: 'New admissions & fee collection reports' },
@@ -656,7 +666,7 @@ export default function RolesPage() {
                                             style={{ border: '1.5px solid #0f766e', height: 42, color: '#0f766e' }}>
                                             {DASHBOARD_OPTIONS.map(dash => (
                                                 <option key={dash.value} value={dash.value}>
-                                                    {dash.label} — ({dash.desc})
+                                                    {dash.label} ({dash.desc})
                                                 </option>
                                             ))}
                                         </select>

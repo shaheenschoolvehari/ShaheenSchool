@@ -198,6 +198,10 @@ const NAV_GROUPS: NavGroup[] = [
     subs: [{ label: 'Add Expense', href: '/expenses/add' }, { label: 'Expense List', href: '/expenses/list' }, { label: 'Categories', href: '/expenses/categories' }]
   },
   {
+    key: 'income', label: 'Income', icon: 'bi-cash-stack', href: '/income/list', permission: 'income',
+    subs: [{ label: 'Add Income', href: '/income/add' }, { label: 'Income List', href: '/income/list' }, { label: 'Income Heads', href: '/income/heads' }]
+  },
+  {
     key: 'fees', label: 'Fee Management', icon: 'bi-bank', href: '/fees/generate', permission: 'fees',
     subs: [{ label: 'Generate Slips', href: '/fees/generate' }, { label: 'Print Slips', href: '/fees/print' }, { label: 'Collect Fee', href: '/fees/collect' }, { label: 'Admission Fees', href: '/fees/admission' }, { label: 'Exam Collection', href: '/fees/exam-collection' }, { label: 'Fee Plans', href: '/fees/plans' }, { label: 'Fee Heads', href: '/fees/heads' }, { label: 'OP Balance', href: '/fees/opening-balance' }]
   },
@@ -220,7 +224,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     key: 'reports', label: 'Reports', icon: 'bi-bar-chart-fill', href: '/reports/monthly', permission: 'reports',
-    subs: [{ label: 'Monthly Report', href: '/reports/monthly' }, { label: 'Student Report', href: '/reports/students' }, { label: 'Results Report', href: '/reports/results' }, { label: 'Expense Report', href: '/reports/expenses' }, { label: 'Family Fee Report', href: '/reports/family-fee' }, { label: 'Defaulters Report', href: '/reports/defaulters' }, { label: 'Admission Report', href: '/reports/admission' }]
+    subs: [{ label: 'Monthly Report', href: '/reports/monthly' }, { label: 'Student Report', href: '/reports/students' }, { label: 'Results Report', href: '/reports/results' }, { label: 'Expense Report', href: '/reports/expenses' }, { label: 'Income Report', href: '/reports/income' }, { label: 'Family Fee Report', href: '/reports/family-fee' }, { label: 'Defaulters Report', href: '/reports/defaulters' }, { label: 'Admission Report', href: '/reports/admission' }]
   },
   {
     key: 'settings', label: 'Settings', icon: 'bi-gear-fill', href: '/settings', permission: 'settings',
@@ -263,6 +267,10 @@ const NAV_PERMISSION_MAP: Record<string, string> = {
   '/expenses/list': 'expenses.list',
   '/expenses/categories': 'expenses.categories',
   '/expenses/edit': 'expenses.edit',
+  '/income/add': 'income.add',
+  '/income/list': 'income.list',
+  '/income/heads': 'income.heads',
+  '/income/edit': 'income.edit',
   '/fees/generate': 'fees.generate',
   '/fees/print': 'fees.print',
   '/fees/collect': 'fees.collect',
@@ -284,6 +292,7 @@ const NAV_PERMISSION_MAP: Record<string, string> = {
   '/reports/students': 'reports.students',
   '/reports/results': 'reports.results',
   '/reports/expenses': 'reports.expenses',
+  '/reports/income': 'reports.income',
   '/reports/family-fee': 'reports.family-fee',
   '/reports/defaulters': 'reports.defaulters',
   '/reports/admission': 'reports.admission',
@@ -329,6 +338,9 @@ const SUB_ICON_MAP: Record<string, string> = {
   '/expenses/add': 'bi-plus-circle-fill',
   '/expenses/list': 'bi-receipt',
   '/expenses/categories': 'bi-tags-fill',
+  '/income/add': 'bi-plus-circle-fill',
+  '/income/list': 'bi-cash-stack',
+  '/income/heads': 'bi-tags-fill',
   '/fees/generate': 'bi-file-earmark-plus-fill',
   '/fees/print': 'bi-printer-fill',
   '/fees/collect': 'bi-cash-coin',
@@ -348,6 +360,7 @@ const SUB_ICON_MAP: Record<string, string> = {
   '/reports/students': 'bi-file-person-fill',
   '/reports/results': 'bi-trophy-fill',
   '/reports/expenses': 'bi-pie-chart-fill',
+  '/reports/income': 'bi-graph-up-arrow',
   '/reports/family-fee': 'bi-journal-text',
   '/reports/defaulters': 'bi-exclamation-diamond-fill',
   '/reports/admission': 'bi-bar-chart-steps',
@@ -367,6 +380,7 @@ const MODULE_ACCENT_MAP: Record<string, { bg: string; color: string }> = {
   planning: { bg: 'rgba(33, 94, 97, 0.12)', color: '#215E61' },
   live: { bg: 'rgba(254, 127, 45, 0.13)', color: '#FE7F2D' },
   expenses: { bg: 'rgba(220, 38, 38, 0.10)', color: '#dc2626' },
+  income: { bg: 'rgba(22, 163, 74, 0.11)', color: '#16a34a' },
   fees: { bg: 'rgba(22, 163, 74, 0.11)', color: '#16a34a' },
   attendance: { bg: 'rgba(254, 127, 45, 0.13)', color: '#e86a17' },
   announcements: { bg: 'rgba(2, 132, 199, 0.12)', color: '#0284c7' },
@@ -541,6 +555,7 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
       { href: '/fees/generate', label: 'Vouchers', icon: 'bi-receipt-cutoff' },
       { href: '/reports/monthly', label: 'Reports', icon: 'bi-bar-chart-line-fill' },
       { href: '/expenses/list', label: 'Expenses', icon: 'bi-wallet2' },
+      { href: '/income/list', label: 'Income', icon: 'bi-cash-stack' },
       { href: '/settings/general', label: 'Settings', icon: 'bi-gear-fill' },
     ];
     const picks = priorityPool.filter(item => canSeeRoute(item.href)).slice(0, 3);

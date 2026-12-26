@@ -186,6 +186,8 @@ export function NotificationBell({ role = 'all', familyId = '', userId = '', stu
                 return { icon: 'bi-person-gear', bg: '#fffbeb', color: '#d97706' };
             case 'expense':
                 return { icon: 'bi-receipt-cutoff', bg: '#fef2f2', color: '#dc2626' };
+            case 'income':
+                return { icon: 'bi-cash-stack', bg: '#ecfdf5', color: '#16a34a' };
             case 'attendance':
                 return { icon: 'bi-calendar-check-fill', bg: '#ecfeff', color: '#06b6d4' };
             case 'exam_approval':
