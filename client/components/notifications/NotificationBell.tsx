@@ -126,6 +126,10 @@ export function NotificationBell({ role = 'all', familyId = '', userId = '', stu
         setOpen(false);
         if (notif.link) {
             const isStudent = role === 'student' || (user?.role_name || '').toLowerCase().includes('student') || user?.dashboard_access === 'student';
+            if (/^https?:\/\//i.test(notif.link)) {
+                window.open(notif.link, '_blank', 'noopener,noreferrer');
+                return;
+            }
             if (isStudent && (notif.link.startsWith('/fees/collect') || notif.link.startsWith('/students/profile'))) {
                 router.push('/');
             } else {
@@ -196,6 +200,8 @@ export function NotificationBell({ role = 'all', familyId = '', userId = '', stu
                 return { icon: 'bi-megaphone-fill', bg: '#e0f2fe', color: '#0284c7' };
             case 'document':
                 return { icon: 'bi-file-earmark-text-fill', bg: '#ecfeff', color: '#215E61' };
+            case 'live_class':
+                return { icon: 'bi-camera-video-fill', bg: '#ecfdf5', color: '#047857' };
             default:
                 return { icon: 'bi-bell-fill', bg: '#fff7ed', color: '#f97316' };
         }

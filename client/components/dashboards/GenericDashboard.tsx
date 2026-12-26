@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { API, fmt, fmtPKR, C, StatCard, Panel, DashShell, DashLoading, DashError, MaskedAmount } from './shared';
 import DashboardTimetable from './DashboardTimetable';
 import { SharedFilesPanel } from '@/components/planning/SharedFilesPanel';
+import { LiveNowStrip } from '@/components/live/LiveNowStrip';
 
 type GenericData = {
   stats: { total_students:number; total_staff:number; total_classes:number; pending_fees:number; this_month_collected:number; today_collected:number };
@@ -72,7 +73,7 @@ export default function GenericDashboard({ userName, role }: { userName:string; 
       title="School Dashboard"
       subtitle={today}
     >
-
+      <LiveNowStrip />
       {/* Stats */}
       <div className="dash-stat-grid" style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(200px,1fr))', gap:14, marginBottom:20 }}>
         <StatCard icon="bi-people-fill"       label="Students"        value={fmt(s.total_students)}         sub="Enrolled"      accent={C.teal}   />

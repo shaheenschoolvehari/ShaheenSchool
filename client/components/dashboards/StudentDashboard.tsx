@@ -10,6 +10,7 @@ import { planGet } from '@/components/planning/api';
 import { NotificationBell } from '../notifications/NotificationBell';
 import { OfflineStorage } from '@/utils/offlineStorage';
 import { apiCache } from '@/utils/apiCache';
+import { LiveNowStrip } from '@/components/live/LiveNowStrip';
 
 export default function StudentDashboard({ user }: { user: any }) {
     const [currentId, setCurrentId] = useState<string | null>(null);
@@ -669,6 +670,7 @@ export default function StudentDashboard({ user }: { user: any }) {
                             <div className="card-body p-4 p-lg-5 bg-light bg-opacity-50">
                                 {activeTab === 'overview' && hasPermission('dash.student_kpi', 'read') && (
                                     <div className="animate__animated animate__fadeIn">
+                                        <LiveNowStrip />
                                         <h5 className="fw-bold mb-4 text-dark border-start border-4 border-primary ps-3">Personal Details</h5>
                                         <div className="row g-4">
                                             <div className="col-md-6">

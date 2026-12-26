@@ -71,6 +71,7 @@ app.use('/notifications', require('./routes/notifications'));
 app.use('/announcements', require('./routes/announcements'));
 app.use('/id-cards', require('./routes/id-cards'));
 app.use('/planning', require('./routes/planning'));
+app.use('/live-classes', require('./routes/liveClasses'));
 
 app.get('/', (req, res) => {
     res.send('Smart School System API is running');

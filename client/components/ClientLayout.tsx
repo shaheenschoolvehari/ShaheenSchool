@@ -186,6 +186,14 @@ const NAV_GROUPS: NavGroup[] = [
     ]
   },
   {
+    key: 'live', label: 'Online Class', icon: 'bi-camera-video-fill', href: '/live-classes', permission: 'live',
+    subs: [
+      { label: 'Settings', href: '/live-classes/settings' },
+      { label: 'Create Live Class', href: '/live-classes/create' },
+      { label: 'Class List', href: '/live-classes' },
+    ]
+  },
+  {
     key: 'expenses', label: 'Expenses', icon: 'bi-wallet2', href: '/expenses/list', permission: 'expenses',
     subs: [{ label: 'Add Expense', href: '/expenses/add' }, { label: 'Expense List', href: '/expenses/list' }, { label: 'Categories', href: '/expenses/categories' }]
   },
@@ -245,6 +253,9 @@ const NAV_PERMISSION_MAP: Record<string, string> = {
   '/planning/timetable': 'planning.timetable',
   '/planning/timetable/view': 'planning.timetable-view',
   '/planning/timetable/print': 'planning.timetable-print',
+  '/live-classes': 'live.classes',
+  '/live-classes/create': 'live.create',
+  '/live-classes/settings': 'live.settings',
   '/hrm/departments': 'hrm.departments',
   '/hrm/employees': 'hrm.employees',
   '/hrm/id-cards': 'hrm.id-cards',
@@ -311,6 +322,9 @@ const SUB_ICON_MAP: Record<string, string> = {
   '/planning/timetable': 'bi-calendar3',
   '/planning/timetable/view': 'bi-grid-3x3-gap-fill',
   '/planning/timetable/print': 'bi-file-earmark-spreadsheet-fill',
+  '/live-classes': 'bi-list-ul',
+  '/live-classes/create': 'bi-camera-video-fill',
+  '/live-classes/settings': 'bi-sliders2',
   '/expenses/add': 'bi-plus-circle-fill',
   '/expenses/list': 'bi-receipt',
   '/expenses/categories': 'bi-tags-fill',
@@ -349,6 +363,7 @@ const MODULE_ACCENT_MAP: Record<string, { bg: string; color: string }> = {
   hrm: { bg: 'rgba(8, 145, 178, 0.11)', color: '#0891b2' },
   examination: { bg: 'rgba(217, 119, 6, 0.12)', color: '#d97706' },
   planning: { bg: 'rgba(33, 94, 97, 0.12)', color: '#215E61' },
+  live: { bg: 'rgba(254, 127, 45, 0.13)', color: '#FE7F2D' },
   expenses: { bg: 'rgba(220, 38, 38, 0.10)', color: '#dc2626' },
   fees: { bg: 'rgba(22, 163, 74, 0.11)', color: '#16a34a' },
   attendance: { bg: 'rgba(254, 127, 45, 0.13)', color: '#e86a17' },

@@ -857,6 +857,72 @@ async function runEssentialMigrations() {
             ON CONFLICT (role_id, module_name) DO NOTHING;
         `);
 
+        console.log("   → Checking live class tables...");
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS live_class_settings (
+                id INTEGER PRIMARY KEY DEFAULT 1,
+                client_id TEXT,
+                client_secret TEXT,
+                calendar_api_enabled BOOLEAN DEFAULT FALSE,
+                refresh_token TEXT,
+                access_token TEXT,
+                token_expiry TIMESTAMP,
+                google_email TEXT,
+                updated_by INTEGER,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            INSERT INTO live_class_settings (id) SELECT 1
+            WHERE NOT EXISTS (SELECT 1 FROM live_class_settings WHERE id = 1);
+
+            CREATE TABLE IF NOT EXISTS live_classes (
+                session_id SERIAL PRIMARY KEY,
+                title VARCHAR(240) NOT NULL,
+                class_id INTEGER REFERENCES classes(class_id) ON DELETE SET NULL,
+                section_id INTEGER REFERENCES sections(section_id) ON DELETE SET NULL,
+                subject_id INTEGER REFERENCES subjects(subject_id) ON DELETE SET NULL,
+                teacher_employee_id INTEGER REFERENCES employees(employee_id) ON DELETE SET NULL,
+                created_by INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+                launch_mode VARCHAR(20) NOT NULL DEFAULT 'immediate',
+                status VARCHAR(20) NOT NULL DEFAULT 'scheduled',
+                start_at TIMESTAMP NOT NULL,
+                end_at TIMESTAMP,
+                duration_minutes INTEGER DEFAULT 40,
+                meet_url TEXT,
+                google_event_id TEXT,
+                closing_remarks TEXT,
+                syllabus_covered TEXT,
+                class_strength INTEGER,
+                attended_count INTEGER,
+                ended_at TIMESTAMP,
+                cancelled_at TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_live_classes_start ON live_classes(start_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_live_classes_teacher ON live_classes(teacher_employee_id, start_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_live_classes_status ON live_classes(status);
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT id, 'live.classes', TRUE, TRUE, FALSE
+            FROM app_roles
+            WHERE LOWER(COALESCE(dashboard_access, '')) <> 'student'
+              AND LOWER(role_name) NOT LIKE '%student%'
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT id, 'live.create', TRUE, TRUE, FALSE
+            FROM app_roles
+            WHERE LOWER(COALESCE(dashboard_access, '')) <> 'student'
+              AND LOWER(role_name) NOT LIKE '%student%'
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT id, 'live.settings', TRUE, TRUE, TRUE
+            FROM app_roles
+            WHERE role_level >= 75 OR LOWER(role_name) LIKE '%admin%' OR LOWER(role_name) LIKE '%principal%' OR LOWER(role_name) LIKE '%coordinator%'
+            ON CONFLICT (role_id, module_name) DO NOTHING;
+        `);
+
         const { syncAllSequences } = require('./utils/sequenceSync');
         await syncAllSequences(client);
 

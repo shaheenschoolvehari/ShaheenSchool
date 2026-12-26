@@ -8,6 +8,7 @@ import {
 } from './shared';
 import DashboardTimetable from './DashboardTimetable';
 import { SharedFilesPanel } from '@/components/planning/SharedFilesPanel';
+import { LiveNowStrip } from '@/components/live/LiveNowStrip';
 
 type TeacherData = {
   teacher: { name: string; designation: string; employee_id: string };
@@ -95,6 +96,7 @@ export default function TeacherDashboard({ userId }: { userId: number }) {
       {tab === 'documents' && <SharedFilesPanel variant="page" />}
 
       {tab !== 'documents' && (<>
+      <LiveNowStrip />
       {/* KPI Row */}
       {hasPermission('dash.teacher_kpi', 'read') && (
         <div className="dash-stat-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(200px,1fr))', gap: 14, marginBottom: 20 }}>

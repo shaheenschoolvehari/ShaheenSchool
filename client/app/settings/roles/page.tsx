@@ -120,6 +120,14 @@ const PAGE_TREE: Record<string, ModuleDef> = {
             { key: 'planning.timetable-print', label: 'Print Timetable', icon: 'bi-file-earmark-spreadsheet', desc: 'Export class timetables to Excel, CSV, Word and PDF' },
         ],
     },
+    live: {
+        label: 'Online Class', icon: 'bi-camera-video-fill', color: '#FE7F2D',
+        pages: [
+            { key: 'live.classes', label: 'Class List', icon: 'bi-list-ul', desc: 'Live and scheduled Google Meet classes, status and attendance' },
+            { key: 'live.create', label: 'Create Live Class', icon: 'bi-plus-circle', desc: 'Launch or schedule Meet for assigned class, section and subject' },
+            { key: 'live.settings', label: 'Online Class Settings', icon: 'bi-sliders', desc: 'Google API key, secret and Calendar Meet connection' },
+        ],
+    },
     hrm: {
         label: 'HR Management', icon: 'bi-people-fill', color: '#f59e0b',
         pages: [

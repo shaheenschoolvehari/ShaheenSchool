@@ -12,6 +12,7 @@ import {
 } from './shared';
 import DashboardTimetable from './DashboardTimetable';
 import { SharedFilesPanel } from '@/components/planning/SharedFilesPanel';
+import { LiveNowStrip } from '@/components/live/LiveNowStrip';
 
 type AdminData = {
   stats: {
@@ -148,6 +149,7 @@ export default function AdminDashboard({ userName }: { userName: string }) {
       title="School Dashboard"
       subtitle={today}
     >
+      <LiveNowStrip />
       {/* KPI Row */}
       {hasPermission('dash.admin_kpi', 'read') && (
         <div style={{ marginBottom: 20 }}>
