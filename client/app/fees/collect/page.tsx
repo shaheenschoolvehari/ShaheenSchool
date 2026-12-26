@@ -20,47 +20,47 @@ const SEARCH_MODES: {
     placeholder: string;
     icon: string;
 }[] = [
-    {
-        key: 'family',
-        label: 'Family ID',
-        prefix: 'FAM-20',
-        color: '#16a34a',
-        bg: '#f0fdf4',
-        border: '#86efac',
-        placeholder: 'Type Family ID (e.g. FAM-2026-0012)...',
-        icon: 'bi-people-fill'
-    },
-    {
-        key: 'admission',
-        label: 'Admission No',
-        prefix: '',
-        color: '#2563eb',
-        bg: '#eff6ff',
-        border: '#93c5fd',
-        placeholder: 'Type Admission No (e.g. AUG102026006)...',
-        icon: 'bi-person-vcard-fill'
-    },
-    {
-        key: 'contact',
-        label: 'Contact No',
-        prefix: '03',
-        color: '#FE7F2D',
-        bg: '#fff7ed',
-        border: '#fdba74',
-        placeholder: 'Type Contact No (e.g. 03003720180)...',
-        icon: 'bi-telephone-fill'
-    },
-    {
-        key: 'name',
-        label: 'Student / Father Name',
-        prefix: '',
-        color: '#7c3aed',
-        bg: '#f5f3ff',
-        border: '#c4b5fd',
-        placeholder: 'Type Student or Father Name...',
-        icon: 'bi-person-fill'
-    }
-];
+        {
+            key: 'family',
+            label: 'Family ID',
+            prefix: 'FAM-20',
+            color: '#16a34a',
+            bg: '#f0fdf4',
+            border: '#86efac',
+            placeholder: 'Type Family ID (e.g. FAM-2026-0012)...',
+            icon: 'bi-people-fill'
+        },
+        {
+            key: 'admission',
+            label: 'Admission No',
+            prefix: '',
+            color: '#2563eb',
+            bg: '#eff6ff',
+            border: '#93c5fd',
+            placeholder: 'Type Admission No (e.g. AUG102026006)...',
+            icon: 'bi-person-vcard-fill'
+        },
+        {
+            key: 'contact',
+            label: 'Contact No',
+            prefix: '03',
+            color: '#FE7F2D',
+            bg: '#fff7ed',
+            border: '#fdba74',
+            placeholder: 'Type Contact No (e.g. 03003720180)...',
+            icon: 'bi-telephone-fill'
+        },
+        {
+            key: 'name',
+            label: 'Student / Father Name',
+            prefix: '',
+            color: '#7c3aed',
+            bg: '#f5f3ff',
+            border: '#c4b5fd',
+            placeholder: 'Type Student or Father Name...',
+            icon: 'bi-person-fill'
+        }
+    ];
 
 interface AccountGroup {
     key: string; student_id: number; first_name: string; last_name: string;
@@ -98,11 +98,11 @@ interface SlipRow {
     issue_date: string | null;
     month: number;
     year: number;
-    line_items: { 
-        item_id: number; 
-        head_name: string; 
-        amount: number; 
-        paid_amount?: number; 
+    line_items: {
+        item_id: number;
+        head_name: string;
+        amount: number;
+        paid_amount?: number;
         note?: string;
         class_collected_amount?: number;
         class_collected_students?: {
@@ -241,10 +241,10 @@ function normalizeSlips(rawSlips: any[]): SlipRow[] {
             if (s.line_items && s.line_items.length > 0) {
                 const extraItems = s.line_items.filter((li: any) => {
                     const hn = (li.head_name || '').toLowerCase();
-                    return !hn.includes('tuition') && 
-                           !hn.includes('family monthly fee') && 
-                           !hn.includes('monthly fee') && 
-                           !hn.includes('previous balance');
+                    return !hn.includes('tuition') &&
+                        !hn.includes('family monthly fee') &&
+                        !hn.includes('monthly fee') &&
+                        !hn.includes('previous balance');
                 });
                 nonTuitionTotal = extraItems.reduce((sum: number, li: any) => sum + parseFloat(li.amount as any || 0), 0);
             } else {
@@ -582,9 +582,9 @@ export default function CollectFeePage() {
         if (targetSlip.line_items && targetSlip.line_items.length > 0) {
             targetSlip.line_items.forEach((item: any) => {
                 const headId = item.item_id ? item.item_id.toString() : item.head_name;
-                const isTuitionOrPb = (item.head_name || '').toLowerCase().includes('tuition') || 
-                    (item.head_name || '').toLowerCase().includes('family monthly fee') || 
-                    (item.head_name || '').toLowerCase().includes('monthly fee') || 
+                const isTuitionOrPb = (item.head_name || '').toLowerCase().includes('tuition') ||
+                    (item.head_name || '').toLowerCase().includes('family monthly fee') ||
+                    (item.head_name || '').toLowerCase().includes('monthly fee') ||
                     (item.head_name || '').toLowerCase().includes('previous balance');
 
                 if (isTrusted && isTuitionOrPb) {
@@ -594,7 +594,7 @@ export default function CollectFeePage() {
 
                 const rem = Math.max(0, parseFloat(item.amount as any || 0) - parseFloat(item.paid_amount as any || 0));
                 const isLateFine = isLateFineHead(item.head_name, item.fine_after_day);
-                
+
                 if (isLateFine && targetSlip.due_date) {
                     let cutoff = new Date(targetSlip.due_date);
                     if (item.fine_after_day && parseInt(item.fine_after_day) > 0) {
@@ -970,7 +970,7 @@ export default function CollectFeePage() {
                 fetch(`${API}/fee-slips/payments/${p.payment_id}/print`, { method: 'PUT' })
                     .then(() => {
                         setSlipPayments(prev => prev.map(x => x.payment_id === p.payment_id ? { ...x, is_printed: true } : x));
-                    }).catch(() => {});
+                    }).catch(() => { });
             }
             return;
         }
@@ -985,7 +985,7 @@ export default function CollectFeePage() {
                 fetch(`${API}/fee-slips/payments/${lastP.payment_id}/print`, { method: 'PUT' })
                     .then(() => {
                         setSlipPayments(prev => prev.map(x => x.payment_id === lastP.payment_id ? { ...x, is_printed: true } : x));
-                    }).catch(() => {});
+                    }).catch(() => { });
             }
         } else {
             const totalPaid = parseFloat(targetSlip.paid_amount as any || 0);
@@ -1571,7 +1571,7 @@ export default function CollectFeePage() {
 
         const receivingSnap = Object.values(activeVals).reduce((sum, v) => sum + (parseFloat(v as string) || 0), 0);
         if (receivingSnap <= 0 && waivedItemIds.length === 0) { notify.error('Enter a valid amount or waive fine.'); return; }
-        
+
         // Snapshot before state changes (needed for receipt after async updates)
         const prevPaidSnap = parseFloat(activeSlip!.paid_amount as any);
         const prevPaymentIdsSnap = new Set(slipPayments.map(p => p.payment_id));
@@ -1777,7 +1777,7 @@ export default function CollectFeePage() {
                     return (tot - paid) > 0;
                 })
                 .sort((a, b) => (b.year - a.year) || (b.month - a.month));
-            
+
             const hasAdvance = g.advance_balance > 0;
             const hasAdvanceAdjusted = g.slips.some(s =>
                 parseFloat((s as any).advance_adjusted || 0) > 0 ||
@@ -2246,9 +2246,9 @@ export default function CollectFeePage() {
                             <label className="form-label fw-bold small text-muted">
                                 <i className="bi bi-calendar-month me-1"></i>Month <span className="text-danger">*</span>
                             </label>
-                            <select 
-                                className="form-select fw-semibold collect-filter-control" 
-                                value={selectedMonth} 
+                            <select
+                                className="form-select fw-semibold collect-filter-control"
+                                value={selectedMonth}
                                 onChange={e => {
                                     const newM = e.target.value;
                                     setSelectedMonth(newM);
@@ -2328,7 +2328,7 @@ export default function CollectFeePage() {
                     {loaded && filtered.length === 0 && search && selectedMonth !== 'all' && (
                         <div className="alert alert-light border mt-3 text-center small text-muted py-2">
                             No vouchers found for &quot;{search}&quot; in {getSelectedMonthLabel()}.
-                            <button 
+                            <button
                                 className="btn btn-link btn-sm p-0 ms-2 text-decoration-none fw-bold"
                                 onClick={() => {
                                     setSelectedMonth('all');
@@ -3501,84 +3501,84 @@ export default function CollectFeePage() {
                                                                             </div>
                                                                         </div>
                                                                     );
-                                                                 });
+                                                                });
 
-                                                                    // Explicit Advance Fee Deposit (اضافی ایڈوانس فیس) row
-                                                                    const currentAdvVal = parseFloat(headPayVals['advance_deposit'] || '0');
-                                                                    elements.push(
-                                                                        <div key={'adv-' + (keyIdx++)} className="d-flex flex-wrap justify-content-between align-items-center p-2.5 rounded-3 border shadow-sm gap-2"
-                                                                            style={{ borderColor: currentAdvVal > 0 ? '#86efac' : '#e2e8f0', backgroundColor: currentAdvVal > 0 ? '#f0fdf4' : '#ffffff' }}>
-                                                                            <div className="d-flex flex-column flex-grow-1 min-w-0 me-2" style={{ maxWidth: '100%' }}>
-                                                                                <span className="text-dark fw-bold text-truncate" style={{ fontSize: '0.88rem' }}>
-                                                                                    <i className="bi bi-wallet2 text-success me-1.5"></i> Advance Fee Deposit (اضافی ایڈوانس)
-                                                                                </span>
-                                                                                <span className="text-muted" style={{ fontSize: '0.72rem' }}>
-                                                                                    Extra payment saved in Advance Wallet & auto-deducted next month
-                                                                                </span>
-                                                                            </div>
-                                                                            <div className="d-flex align-items-center gap-2 flex-wrap ms-auto">
-                                                                                {currentAdvVal > 0 && (
-                                                                                    <span className="badge bg-success-subtle text-success border border-success-subtle fw-bold py-1 px-2" style={{ fontSize: '0.72rem', whiteSpace: 'nowrap' }}>
-                                                                                        +PKR {currentAdvVal.toLocaleString('en-PK')}
-                                                                                    </span>
-                                                                                )}
-                                                                                <div className="input-group input-group-sm w-auto" style={{ width: '130px', maxWidth: '140px' }}>
-                                                                                    <span className="input-group-text bg-light text-muted small px-2 fw-bold" style={{ fontSize: '0.78rem' }}>PKR</span>
-                                                                                    <input type="number" className="form-control form-control-sm text-end fw-bold no-spinner" placeholder="0"
-                                                                                        onKeyDown={e => ['e', 'E', '+', '-', '.', 'ArrowUp', 'ArrowDown'].includes(e.key) && e.preventDefault()}
-                                                                                        onWheel={e => (e.target as HTMLElement).blur()}
-                                                                                        value={currentAdvVal > 0 ? currentAdvVal : ''}
-                                                                                        onChange={(e) => {
-                                                                                            const vStr = e.target.value;
-                                                                                            const advVal = Math.max(0, parseFloat(vStr) || 0);
-                                                                                            setHeadPayVals({
-                                                                                                ...headPayVals,
-                                                                                                advance_deposit: advVal > 0 ? advVal.toString() : ''
-                                                                                            });
-                                                                                        }}
-                                                                                        style={{ fontSize: '0.9rem', fontWeight: 600, padding: '4px 8px' }}
-                                                                                        min="0" />
-                                                                                </div>
-                                                                            </div>
-                                                                        </div>
-                                                                    );
-
-                                                                    return elements;
-                                                                })()
-                                                            )}
-                                                        </div>
-                                                        <div className="d-flex justify-content-between fw-bold text-dark mt-2 mb-1 px-1 small">
-                                                            <span>Grand Total:</span>
-                                                            <span>PKR {Object.entries(headPayVals).filter(([k]) => !waivedItemIds.map(String).includes(k)).reduce((sum, [, v]) => sum + (parseFloat(v as string) || 0), 0).toLocaleString('en-PK')}</span>
-                                                        </div>
-                                                        {(() => {
-                                                            const totalPayVal = Object.entries(headPayVals)
-                                                                .filter(([k]) => !waivedItemIds.map(String).includes(k))
-                                                                .reduce((sum, [, v]) => sum + (parseFloat(v as string) || 0), 0);
-                                                            const slipRem = activeSlip ? Math.max(0, parseFloat(activeSlip.total_amount as any || 0) - parseFloat(activeSlip.paid_amount as any || 0)) : 0;
-                                                            const surplusVal = Math.max(0, totalPayVal - slipRem);
-
-                                                            if (surplusVal > 0) {
-                                                                return (
-                                                                    <div className="p-2.5 rounded-3 border mt-2" style={{ backgroundColor: '#f0fdf4', borderColor: '#bbf7d0', color: '#166534' }}>
-                                                                        <div className="d-flex justify-content-between align-items-center">
-                                                                            <span className="fw-bold" style={{ fontSize: '0.84rem' }}>
-                                                                                <i className="bi bi-wallet2 text-success me-1.5"></i> Advance Wallet Surplus (اضافی ایڈوانس):
+                                                                // Explicit Advance Fee Deposit (اضافی ایڈوانس فیس) row
+                                                                const currentAdvVal = parseFloat(headPayVals['advance_deposit'] || '0');
+                                                                elements.push(
+                                                                    <div key={'adv-' + (keyIdx++)} className="d-flex flex-wrap justify-content-between align-items-center p-2.5 rounded-3 border shadow-sm gap-2"
+                                                                        style={{ borderColor: currentAdvVal > 0 ? '#86efac' : '#e2e8f0', backgroundColor: currentAdvVal > 0 ? '#f0fdf4' : '#ffffff' }}>
+                                                                        <div className="d-flex flex-column flex-grow-1 min-w-0 me-2" style={{ maxWidth: '100%' }}>
+                                                                            <span className="text-dark fw-bold text-truncate" style={{ fontSize: '0.88rem' }}>
+                                                                                <i className="bi bi-wallet2 text-success me-1.5"></i> Advance Fee Deposit   
                                                                             </span>
-                                                                            <span className="badge bg-success fw-bold px-2 py-1" style={{ fontSize: '0.82rem' }}>
-                                                                                + PKR {surplusVal.toLocaleString('en-PK')}
+                                                                            <span className="text-muted" style={{ fontSize: '0.72rem' }}>
+                                                                                Extra payment saved in Advance Wallet & auto-deducted next month
                                                                             </span>
                                                                         </div>
-                                                                        <div className="text-muted mt-1" style={{ fontSize: '0.73rem', lineHeight: 1.35 }}>
-                                                                            Current slip balance (PKR {slipRem.toLocaleString('en-PK')}) will be <strong>100% Settled</strong>. The surplus <strong>PKR {surplusVal.toLocaleString('en-PK')}</strong> will be safely deposited into the student's Advance Fee Wallet and automatically deducted on the next monthly fee slip.
+                                                                        <div className="d-flex align-items-center gap-2 flex-wrap ms-auto">
+                                                                            {currentAdvVal > 0 && (
+                                                                                <span className="badge bg-success-subtle text-success border border-success-subtle fw-bold py-1 px-2" style={{ fontSize: '0.72rem', whiteSpace: 'nowrap' }}>
+                                                                                    +PKR {currentAdvVal.toLocaleString('en-PK')}
+                                                                                </span>
+                                                                            )}
+                                                                            <div className="input-group input-group-sm w-auto" style={{ width: '130px', maxWidth: '140px' }}>
+                                                                                <span className="input-group-text bg-light text-muted small px-2 fw-bold" style={{ fontSize: '0.78rem' }}>PKR</span>
+                                                                                <input type="number" className="form-control form-control-sm text-end fw-bold no-spinner" placeholder="0"
+                                                                                    onKeyDown={e => ['e', 'E', '+', '-', '.', 'ArrowUp', 'ArrowDown'].includes(e.key) && e.preventDefault()}
+                                                                                    onWheel={e => (e.target as HTMLElement).blur()}
+                                                                                    value={currentAdvVal > 0 ? currentAdvVal : ''}
+                                                                                    onChange={(e) => {
+                                                                                        const vStr = e.target.value;
+                                                                                        const advVal = Math.max(0, parseFloat(vStr) || 0);
+                                                                                        setHeadPayVals({
+                                                                                            ...headPayVals,
+                                                                                            advance_deposit: advVal > 0 ? advVal.toString() : ''
+                                                                                        });
+                                                                                    }}
+                                                                                    style={{ fontSize: '0.9rem', fontWeight: 600, padding: '4px 8px' }}
+                                                                                    min="0" />
+                                                                            </div>
                                                                         </div>
                                                                     </div>
                                                                 );
-                                                            }
-                                                            return null;
-                                                        })()}
+
+                                                                return elements;
+                                                            })()
+                                                        )}
                                                     </div>
+                                                    <div className="d-flex justify-content-between fw-bold text-dark mt-2 mb-1 px-1 small">
+                                                        <span>Grand Total:</span>
+                                                        <span>PKR {Object.entries(headPayVals).filter(([k]) => !waivedItemIds.map(String).includes(k)).reduce((sum, [, v]) => sum + (parseFloat(v as string) || 0), 0).toLocaleString('en-PK')}</span>
+                                                    </div>
+                                                    {(() => {
+                                                        const totalPayVal = Object.entries(headPayVals)
+                                                            .filter(([k]) => !waivedItemIds.map(String).includes(k))
+                                                            .reduce((sum, [, v]) => sum + (parseFloat(v as string) || 0), 0);
+                                                        const slipRem = activeSlip ? Math.max(0, parseFloat(activeSlip.total_amount as any || 0) - parseFloat(activeSlip.paid_amount as any || 0)) : 0;
+                                                        const surplusVal = Math.max(0, totalPayVal - slipRem);
+
+                                                        if (surplusVal > 0) {
+                                                            return (
+                                                                <div className="p-2.5 rounded-3 border mt-2" style={{ backgroundColor: '#f0fdf4', borderColor: '#bbf7d0', color: '#166534' }}>
+                                                                    <div className="d-flex justify-content-between align-items-center">
+                                                                        <span className="fw-bold" style={{ fontSize: '0.84rem' }}>
+                                                                            <i className="bi bi-wallet2 text-success me-1.5"></i> Advance Wallet Surplus (اضافی ایڈوانس):
+                                                                        </span>
+                                                                        <span className="badge bg-success fw-bold px-2 py-1" style={{ fontSize: '0.82rem' }}>
+                                                                            + PKR {surplusVal.toLocaleString('en-PK')}
+                                                                        </span>
+                                                                    </div>
+                                                                    <div className="text-muted mt-1" style={{ fontSize: '0.73rem', lineHeight: 1.35 }}>
+                                                                        Current slip balance (PKR {slipRem.toLocaleString('en-PK')}) will be <strong>100% Settled</strong>. The surplus <strong>PKR {surplusVal.toLocaleString('en-PK')}</strong> will be safely deposited into the student's Advance Fee Wallet and automatically deducted on the next monthly fee slip.
+                                                                    </div>
+                                                                </div>
+                                                            );
+                                                        }
+                                                        return null;
+                                                    })()}
                                                 </div>
+                                            </div>
                                             <div className="row g-2 mt-0">
                                                 <div className="col-md-4">
                                                     <label className="form-label small fw-bold text-muted mb-1">Payment Method</label>
@@ -3716,7 +3716,7 @@ export default function CollectFeePage() {
                         }
                     `}</style>
                 </>
-                        )}
+            )}
 
             {/* ── Adjust Tuition Fee Modal ── */}
             {adjustFeeModal && adjustFeeModal.isOpen && (
