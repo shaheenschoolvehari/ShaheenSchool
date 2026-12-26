@@ -270,7 +270,7 @@ export function AnnouncementForm({ initial }: { initial?: AnnouncementInitial })
     ? 'You can send this to the classes and sections assigned to you, or to specific students in those classes.'
     : staffScope
       ? 'Send to all staff, your department, or specific people. Class targeting appears if classes are assigned to you.'
-      : 'Choose who should see this notice — roles, departments, classes, or specific people. Recipients get a popup and a notification.';
+      : 'Choose who should see this notice roles, departments, classes, or specific people. Recipients get a popup and a notification.';
 
   return (
     <div className="container-fluid p-2 p-sm-3 p-md-4 animate__animated animate__fadeIn">
@@ -348,7 +348,7 @@ export function AnnouncementForm({ initial }: { initial?: AnnouncementInitial })
             </div>
             <div className="col-12">
               <label className="form-label fw-bold small text-muted">Message <span className="text-danger">*</span></label>
-              <RichTextEditor value={body} onChange={setBody} placeholder="Write the announcement — use bold, lists, colors, emojis and icons…" />
+              <RichTextEditor value={body} onChange={setBody} placeholder="Write the announcement use bold, lists, colors, emojis and icons…" />
             </div>
           </div>
 

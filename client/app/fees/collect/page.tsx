@@ -3431,7 +3431,7 @@ export default function CollectFeePage() {
                                                                                                 {item.class_collected_students.map((st: any, sIdx: number) => (
                                                                                                     <span key={sIdx} className="badge bg-white text-dark border border-warning-subtle py-1 px-1.5 fw-semibold" style={{ fontSize: '0.68rem' }}>
                                                                                                         <i className="bi bi-person-check text-success me-1"></i>
-                                                                                                        {st.name} {st.class_name ? `(${st.class_name})` : ''} — PKR {st.amount.toLocaleString('en-PK')}
+                                                                                                        {st.name} {st.class_name ? `(${st.class_name})` : ''} PKR {st.amount.toLocaleString('en-PK')}
                                                                                                     </span>
                                                                                                 ))}
                                                                                             </div>

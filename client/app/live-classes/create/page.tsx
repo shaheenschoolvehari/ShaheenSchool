@@ -108,7 +108,7 @@ function CreateInner() {
             <div className="lc-form-head">
                 <div>
                     <h2>Create live class</h2>
-                    <p>Launch Google Meet or Zoom for your assigned class, section and subject — now or on a schedule.</p>
+                    <p>Launch Google Meet or Zoom for your assigned class, section and subject now or on a schedule.</p>
                 </div>
                 <Link href="/live-classes" className="lc-btn ghost">Class list</Link>
             </div>

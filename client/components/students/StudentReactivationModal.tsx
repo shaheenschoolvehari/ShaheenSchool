@@ -432,13 +432,13 @@ export default function StudentReactivationModal({ isOpen, studentId, onClose, o
     const caseBadgeInfo = (bCase: string) => {
         switch (bCase) {
             case 'CASE_1_SOLO':
-                return { label: 'Case 1: Solo Student Return', color: '#0d6efd', bg: '#e7f1ff', desc: 'No existing voucher this month — will generate a clean individual/student voucher.' };
+                return { label: 'Case 1: Solo Student Return', color: '#0d6efd', bg: '#e7f1ff', desc: 'No existing voucher this month will generate a clean individual/student voucher.' };
             case 'CASE_2_WHOLE_FAMILY':
-                return { label: 'Case 2: Whole Family Return', color: '#198754', bg: '#d1e7dd', desc: 'No existing voucher this month — will recalculate Lead student and issue one consolidated Family Voucher.' };
+                return { label: 'Case 2: Whole Family Return', color: '#198754', bg: '#d1e7dd', desc: 'No existing voucher this month will recalculate Lead student and issue one consolidated Family Voucher.' };
             case 'CASE_3A_UNPAID_EXISTING':
-                return { label: 'Case 3A: Existing Unpaid / Partial Family Slip', color: '#995c00', bg: '#fff3cd', desc: 'Active sibling already has an unpaid/partial voucher — will update it in-place without creating duplicates.' };
+                return { label: 'Case 3A: Existing Unpaid / Partial Family Slip', color: '#995c00', bg: '#fff3cd', desc: 'Active sibling already has an unpaid/partial voucher will update it in-place without creating duplicates.' };
             case 'CASE_3B_PAID_EXISTING':
-                return { label: 'Case 3B: Active Sibling Slip Already Paid', color: '#6f42c1', bg: '#f3ebff', desc: 'Active sibling already paid this month — choose to re-open with a balance supplement or defer to next month.' };
+                return { label: 'Case 3B: Active Sibling Slip Already Paid', color: '#6f42c1', bg: '#f3ebff', desc: 'Active sibling already paid this month choose to re-open with a balance supplement or defer to next month.' };
             default:
                 return { label: 'Smart Reactivation', color: '#195053', bg: '#e9f5f5', desc: '' };
         }
@@ -592,7 +592,7 @@ export default function StudentReactivationModal({ isOpen, studentId, onClose, o
                                         <div className="alert alert-warning d-flex align-items-start gap-2 small mb-3">
                                             <i className="bi bi-shield-exclamation fs-5 mt-0.5"></i>
                                             <div>
-                                                <strong>Mixed Trusted & Normal Family Detected:</strong> One sibling has Trusted category while another is Normal. Whole-family tuition exemption only applies when <strong>all</strong> active siblings are Trusted — this family voucher will charge normal tuition.
+                                                <strong>Mixed Trusted & Normal Family Detected:</strong> One sibling has Trusted category while another is Normal. Whole-family tuition exemption only applies when <strong>all</strong> active siblings are Trusted this family voucher will charge normal tuition.
                                             </div>
                                         </div>
                                     )}
@@ -810,7 +810,7 @@ export default function StudentReactivationModal({ isOpen, studentId, onClose, o
                                                             <small className="text-muted d-block ms-4">
                                                                 {preview.billing_period?.has_next_month_in_session
                                                                     ? `Queues returning share into ${preview.billing_period.next_month_in_session.label}'s voucher automatically.`
-                                                                    : 'No remaining month in active session — use Immediate Balance Voucher.'}
+                                                                    : 'No remaining month in active session use Immediate Balance Voucher.'}
                                                             </small>
                                                         </label>
                                                     </div>
@@ -844,7 +844,7 @@ export default function StudentReactivationModal({ isOpen, studentId, onClose, o
                                                                     : 'Student Monthly Tuition Fee (PKR)'}
                                                         </label>
                                                         {preview.cohort?.is_trusted_after && (
-                                                            <span className="badge bg-info text-dark mb-1 d-inline-block">Trusted Category — Tuition Free (Rs 0 billed)</span>
+                                                            <span className="badge bg-info text-dark mb-1 d-inline-block">Trusted Category Tuition Free (Rs 0 billed)</span>
                                                         )}
                                                         <div className="input-group">
                                                             <span className="input-group-text">PKR</span>
@@ -1127,7 +1127,7 @@ export default function StudentReactivationModal({ isOpen, studentId, onClose, o
                                                 ) : (
                                                     <div className="small text-muted mb-2">
                                                         <i className="bi bi-info-circle me-1"></i>
-                                                        No extra heads billed yet on other <strong>{preview.billing_period?.label}</strong> vouchers — select any saved system head below if needed.
+                                                        No extra heads billed yet on other <strong>{preview.billing_period?.label}</strong> vouchers select any saved system head below if needed.
                                                     </div>
                                                 )}
 

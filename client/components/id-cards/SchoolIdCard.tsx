@@ -197,5 +197,5 @@ export function SchoolIdCard({
 export function SamplePerson(kind: IdCardKind): IdCardPerson {
     return kind === 'employee'
         ? { id: 'sample-emp', name: 'Sara Ahmed', subtitle: 'Senior Teacher' }
-        : { id: 'sample-stu', name: 'Ali Hassan', subtitle: 'Class 5 — A', admissionNo: 'ADM-0001' };
+        : { id: 'sample-stu', name: 'Ali Hassan', subtitle: 'Class 5 A', admissionNo: 'ADM-0001' };
 }

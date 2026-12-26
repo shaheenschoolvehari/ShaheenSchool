@@ -120,7 +120,7 @@ export default function StudentIdCardsPage() {
             map.get(key)!.people.push({
                 id: s.student_id,
                 name: fullName(s) || 'Student',
-                subtitle: `${className} — ${sectionName}`,
+                subtitle: `${className} ${sectionName}`,
                 photoUrl: mediaUrl(s.image_url),
                 admissionNo: s.admission_no || '',
             });

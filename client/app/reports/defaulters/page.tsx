@@ -385,7 +385,7 @@ export default function DefaultersReportPage() {
             <body>
                 <div class="hdr">
                     <div>
-                        <h2>${sName} — Fee Defaulters Register (${viewMode === 'family' ? 'Family-wise' : 'Student-wise'})</h2>
+                        <h2>${sName} Fee Defaulters Register (${viewMode === 'family' ? 'Family-wise' : 'Student-wise'})</h2>
                         <div class="meta">${sSub ? sSub + ' | ' : ''}Period: <strong>${periodTitle}</strong> | Class: <strong>${classLabel}${secLabel ? ' (' + secLabel + ')' : ''}</strong> | Filter: <strong>${defaulterType.toUpperCase()}</strong></div>
                     </div>
                     <div style="text-align:right;font-size:10px;color:#475569;">
@@ -705,7 +705,7 @@ export default function DefaultersReportPage() {
                     }}>
                         <div className="d-flex align-items-center gap-2 flex-wrap">
                             <span style={{ fontWeight: 800, fontSize: 14, color: BRAND.dark }}>
-                                Defaulters List — {periodTitle}
+                                Defaulters List {periodTitle}
                             </span>
                             <div className="btn-group btn-group-sm" style={{ background: '#e2e8f0', padding: 3, borderRadius: 10 }}>
                                 <button

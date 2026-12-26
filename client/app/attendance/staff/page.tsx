@@ -630,7 +630,7 @@ export default function StaffAttendancePage() {
                                                     type="button"
                                                     onClick={() => toggleLock(e.employee_id)}
                                                     title={lockedIds.has(e.employee_id)
-                                                        ? (canEditLocked ? 'Click to unlock & edit' : 'Locked — Only Administrator or Principal can unlock')
+                                                        ? (canEditLocked ? 'Click to unlock & edit' : 'Locked Only Administrator or Principal can unlock')
                                                         : 'Click to save & lock'}
                                                     disabled={isLockBtnDisabled}
                                                     className="btn btn-sm d-inline-flex align-items-center justify-content-center"

@@ -164,7 +164,7 @@
 .idc-row span { color: #64748b; font-weight: 600; }
 .idc-row b { color: var(--idc-text); font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* QR — in-flow footer vs absolute slot */
+/* QR in-flow footer vs absolute slot */
 .idc-qr { display: block; background: #fff; }
 .idc-qr-flow {
     flex-shrink: 0; background: #fff; padding: 0.55mm; border-radius: 1mm;
@@ -389,10 +389,10 @@
 }
 
 /* ═══════════════════════════════════════════
-   REFERENCE DESIGNS — match attached images
+   REFERENCE DESIGNS match attached images
    ═══════════════════════════════════════════ */
 
-/* Fauget — landscape, teal corners, arched photo RIGHT, QR under fields */
+/* Fauget landscape, teal corners, arched photo RIGHT, QR under fields */
 .idc-d-archphoto { background: #fff; }
 .idc-d-archphoto .idc-header {
     background: transparent; padding: 3mm 18mm 0 4mm; align-items: center;
@@ -421,7 +421,7 @@
 .idc-d-archphoto.idc-has-qr .idc-rows { padding-bottom: calc(var(--idc-qr-size, 10mm) + 1.5mm); padding-right: 0; }
 .idc-d-archphoto.idc-has-qr .idc-main { padding-bottom: 0; }
 
-/* Salford — landscape geometric header, round photo LEFT, QR under photo */
+/* Salford landscape geometric header, round photo LEFT, QR under photo */
 .idc-d-geoheader .idc-header {
     min-height: 22mm; padding: 2.6mm 4mm 10mm; align-items: flex-start;
     background:
@@ -444,7 +444,7 @@
 .idc-d-geoheader.idc-has-qr .idc-main { padding-bottom: 0; }
 .idc-d-geoheader.idc-has-qr .idc-body { padding-bottom: calc(var(--idc-qr-size, 11mm) + 1.2mm); }
 
-/* Ribbon Lane — landscape, pill header, blue/gold side ribbons, QR under photo */
+/* Ribbon Lane landscape, pill header, blue/gold side ribbons, QR under photo */
 .idc-d-ribbonlane { background: #e8f0ff; }
 .idc-d-ribbonlane .idc-header {
     background: var(--idc-primary);
@@ -467,7 +467,7 @@
 .idc-d-ribbonlane.idc-has-qr .idc-body { padding-bottom: calc(var(--idc-qr-size, 11mm) + 1.4mm); }
 .idc-d-ribbonlane.idc-has-qr .idc-rows, .idc-d-ribbonlane.idc-has-qr .idc-main { padding-bottom: 0; }
 
-/* Boston Glow — portrait, large circle, peach gradient, QR bottom-center */
+/* Boston Glow portrait, large circle, peach gradient, QR bottom-center */
 .idc-d-portraitglow { background: linear-gradient(180deg, #ffffff 0%, #ffe4c4 100%); text-align: center; }
 .idc-d-portraitglow .idc-header { background: transparent; justify-content: flex-start; padding-bottom: 1mm; }
 .idc-d-portraitglow .idc-header .idc-school { color: var(--idc-text); }
@@ -481,7 +481,7 @@
 .idc-d-portraitglow .idc-role { color: #6b7280; font-weight: 600; text-transform: none; }
 .idc-d-portraitglow .idc-qr-slot { bottom: 3mm; }
 
-/* Diag Stripe — portrait, teal diagonals, square photo, labeled rows */
+/* Diag Stripe portrait, teal diagonals, square photo, labeled rows */
 .idc-d-diagstripe .idc-header {
     min-height: 24mm; padding-bottom: 10mm;
     background: linear-gradient(135deg, var(--idc-primary) 0 36%, var(--idc-accent) 36% 50%, transparent 50.2%);
@@ -494,7 +494,7 @@
 .idc-d-diagstripe .idc-rows { padding: 2mm 5mm 2mm; }
 .idc-d-diagstripe .idc-qr-slot { right: 3mm; bottom: 3mm; }
 
-/* Orange Wave — portrait, orange header wave, dark footer wave, QR on wave */
+/* Orange Wave portrait, orange header wave, dark footer wave, QR on wave */
 .idc-d-orangewave .idc-header {
     background: var(--idc-primary); min-height: 18mm;
     border-radius: 0 0 50% 50% / 0 0 70% 70%;
@@ -517,7 +517,7 @@
 .idc-d-orangewave .idc-qr-slot { right: 3mm; bottom: 4.5mm; z-index: 6; }
 .idc-d-orangewave.idc-has-qr .idc-rows { padding-bottom: 2mm; padding-right: calc(var(--idc-qr-size, 12mm) + 2mm); }
 
-/* Wave Teal — portrait, orange top + teal bottom waves, square photo */
+/* Wave Teal portrait, orange top + teal bottom waves, square photo */
 .idc-d-waveteal .idc-header {
     background: transparent; justify-content: center; flex-direction: column;
     text-align: center; padding-top: 8mm; padding-bottom: 1mm;
@@ -540,7 +540,7 @@
 .idc-d-waveteal .idc-qr-slot { right: 3.2mm; bottom: 4.2mm; z-index: 6; }
 .idc-d-waveteal.idc-has-qr .idc-meta { padding-bottom: calc(var(--idc-qr-size, 11mm) + 3mm); }
 
-/* Rusafi — portrait, navy header, gold ring photo, gold bottom wave */
+/* Rusafi portrait, navy header, gold ring photo, gold bottom wave */
 .idc-d-rusafi .idc-header {
     background: var(--idc-primary); min-height: 20mm;
     justify-content: center; flex-direction: column; text-align: center; padding: 3mm 3mm 10mm;
@@ -563,7 +563,7 @@
 .idc-d-rusafi .idc-qr-slot { right: 3mm; bottom: 4.2mm; z-index: 6; }
 .idc-d-rusafi.idc-has-qr .idc-rows { padding-bottom: 2mm; padding-right: calc(var(--idc-qr-size, 11mm) + 2mm); }
 
-/* Corner Cut — portrait, yellow triangle, C-ring photo, labeled rows */
+/* Corner Cut portrait, yellow triangle, C-ring photo, labeled rows */
 .idc-d-cornercut { background: #cfcfcf; }
 .idc-d-cornercut::before {
     content: ''; position: absolute; top: 0; right: 0; z-index: 1;
@@ -584,19 +584,19 @@
 .idc-d-cornercut .idc-rows { padding: 2mm 5mm; }
 .idc-d-cornercut .idc-qr-slot { right: 3mm; bottom: 3mm; }
 
-/* Metro — landscape left color bar */
+/* Metro landscape left color bar */
 .idc-d-metro::before {
     content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4.5mm; background: var(--idc-primary); z-index: 2;
 }
 .idc-d-metro .idc-header, .idc-d-metro .idc-body, .idc-d-metro .idc-footer { padding-left: 7mm; }
 .idc-d-metro .idc-footer { color: var(--idc-footer-text); }
 
-/* Duotone — landscape split, cream + navy */
+/* Duotone landscape split, cream + navy */
 .idc-d-duotone .idc-side { background: var(--idc-primary); }
 .idc-d-duotone .idc-main { background: var(--idc-bg); }
 .idc-d-duotone .idc-photo, .idc-d-duotone .idc-photo-fallback { border: 0.5mm solid #fff; border-radius: 2mm; }
 
-/* Frame — landscape, photo as left frame */
+/* Frame landscape, photo as left frame */
 .idc-d-frame .idc-side { width: 32mm; padding: 0; justify-content: stretch; position: relative; gap: 0; }
 .idc-d-frame .idc-side .idc-logo { position: absolute; top: 2.5mm; left: 2.5mm; z-index: 3; width: 8mm !important; height: 8mm !important; }
 .idc-d-frame .idc-side .idc-photo, .idc-d-frame .idc-side .idc-photo-fallback {
@@ -604,13 +604,13 @@
 }
 .idc-d-frame .idc-main { padding-left: 3.5mm; }
 
-/* Badge Circle — portrait circular badge */
+/* Badge Circle portrait circular badge */
 .idc-d-badgecircle { border: 0.5mm solid var(--idc-primary); }
 .idc-d-badgecircle .idc-photo, .idc-d-badgecircle .idc-photo-fallback {
     border-radius: 50%; border: 0.8mm solid var(--idc-accent); margin: 1.5mm auto;
 }
 
-/* Aurora — portrait soft gradient */
+/* Aurora portrait soft gradient */
 .idc-d-aurora { background: linear-gradient(160deg, color-mix(in srgb, var(--idc-primary) 16%, white), color-mix(in srgb, var(--idc-accent) 16%, white)); }
 .idc-d-aurora .idc-header { background: transparent; justify-content: center; }
 .idc-d-aurora .idc-header .idc-school { color: var(--idc-primary); }
@@ -622,12 +622,12 @@
 .idc-d-aurora .idc-name, .idc-d-aurora .idc-role, .idc-d-aurora .idc-id, .idc-d-aurora .idc-valid { text-align: center; }
 .idc-d-aurora .idc-qr-slot { bottom: 3mm; }
 
-/* Linen — landscape cream formal */
+/* Linen landscape cream formal */
 .idc-d-linen .idc-header { background: var(--idc-primary); }
 .idc-d-linen .idc-footer { background: color-mix(in srgb, var(--idc-accent) 18%, white); color: var(--idc-footer-text); }
 .idc-d-linen .idc-photo, .idc-d-linen .idc-photo-fallback { border: 0.4mm solid var(--idc-accent); }
 
-/* Pulse — landscape teal accent, QR top-right */
+/* Pulse landscape teal accent, QR top-right */
 .idc-d-pulse .idc-header { background: linear-gradient(90deg, var(--idc-primary), var(--idc-accent)); }
 .idc-d-pulse .idc-qr-slot { top: 2.4mm; right: 2.4mm; bottom: auto; }
 .idc-d-pulse.idc-has-qr .idc-header { padding-right: calc(var(--idc-qr-size, 10mm) + 4mm); }

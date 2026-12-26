@@ -158,7 +158,7 @@ router.get('/public/:kind/:id', async (req, res) => {
                 tagline: school.tagline || '',
                 person_name: [s.first_name, s.last_name].filter(Boolean).join(' ').trim(),
                 student_id: s.admission_no || '',
-                class_section: [s.class_name, s.section_name].filter(Boolean).join(' — ') || '',
+                class_section: [s.class_name, s.section_name].filter(Boolean).join(' ') || '',
                 valid_until: validUntil,
             });
         }

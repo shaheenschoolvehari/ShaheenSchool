@@ -691,7 +691,7 @@ async function executeStudentReactivation(client, studentId, payload = {}) {
     let advanceDeducted = 0;
 
     if (!existingSlip) {
-        // ─── CASE 1 (SOLO) OR CASE 2 (WHOLE FAMILY) — FRESH SLIP ──────────────
+        // ─── CASE 1 (SOLO) OR CASE 2 (WHOLE FAMILY) FRESH SLIP ──────────────
         resolvedCase = (familyId && (selectedIds.length > 1 || savedFamilyFee > 0)) ? 'CASE_2_WHOLE_FAMILY' : 'CASE_1_SOLO';
 
         const arrearsResult = await applyArrearsSettlementOnReactivation(client, {
@@ -772,7 +772,7 @@ async function executeStudentReactivation(client, studentId, payload = {}) {
             }
         }
 
-        // Extra Custom Heads (e.g. Re-Admission Fee — never overwrites admission_fee_ledger)
+        // Extra Custom Heads (e.g. Re-Admission Fee never overwrites admission_fee_ledger)
         for (const eh of extraHeads) {
             lineItems.push({
                 head_id: eh.head_id ? parseInt(eh.head_id, 10) : null,
@@ -1042,7 +1042,7 @@ async function executeStudentReactivation(client, studentId, payload = {}) {
             );
             resultSlip = upd.rows[0];
         } else {
-            // ─── CASE 3B: EXISTING PAID SLIP — MODE B1 OR MODE B2 ───────────
+            // ─── CASE 3B: EXISTING PAID SLIP MODE B1 OR MODE B2 ───────────
             const strategy = payload.billing_strategy || 'reopen_supplement';
             const rawInputTuition = Math.max(0, parseFloat(payload.tuition_amount) || 0);
             const tuitionMode = payload.tuition_mode || 'increment';

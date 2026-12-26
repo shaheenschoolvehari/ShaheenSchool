@@ -396,7 +396,7 @@ System me ek enterprise-level Announcements module hona chahiye jahan:
 
 ### 18.1 Create & Audience
 
-Students **create nahi** karte — unhe sirf popup + notification milti hai.
+Students **create nahi** karte unhe sirf popup + notification milti hai.
 
 Baaki **har staff role** (Admin, Principal, Teacher, Accountant, Attendance Boy, Coordinator, custom roles) module **role permissions** se dekhega. Roles page par `announcements.list` / `announcements.create` / `announcements.manage` tick hoga.
 
@@ -418,9 +418,9 @@ Message editor Word-style rich text hoga: bold/italic/lists/colors/links, emojis
 
 ### 18.3 Permissions
 
-- `announcements.list` — board / inbox
-- `announcements.create` — compose & send
-- `announcements.manage` — others ki announcements edit/delete (admin)
+- `announcements.list` board / inbox
+- `announcements.create` compose & send
+- `announcements.manage` others ki announcements edit/delete (admin)
 
 ---
 

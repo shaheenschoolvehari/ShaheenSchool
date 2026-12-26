@@ -252,7 +252,7 @@ router.get('/months', async (req, res) => {
                 head_name: headName,
                 amount: parseFloat(r.amount) || 0,
                 collection_name: collectionName,
-                label: `${mName} ${y} — ${headName} (Rs. ${parseFloat(r.amount) || 0})`,
+                label: `${mName} ${y} ${headName} (Rs. ${parseFloat(r.amount) || 0})`,
                 source: 'fee_slip'
             });
         });

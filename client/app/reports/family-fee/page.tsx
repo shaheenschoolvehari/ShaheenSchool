@@ -1084,7 +1084,7 @@ export default function FamilyFeeReportPage() {
                                     )}
                                 </div>
                                 <div style={{ fontSize: 17, fontWeight: 800 }}>
-                                    Fee Collection Report — {monthLabel} {classLabel && ` | ${classLabel} ${secLabel && '› ' + secLabel}`}
+                                    Fee Collection Report {monthLabel} {classLabel && ` | ${classLabel} ${secLabel && '› ' + secLabel}`}
                                 </div>
                                 <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.75)', marginTop: 2 }}>
                                     {collective.total_families || slips.length} family vouchers • <strong>{collective.total_covered_students || studentRows.length}</strong> covered students • Recovery Pace: <strong>{collective.collection_rate}%</strong>
