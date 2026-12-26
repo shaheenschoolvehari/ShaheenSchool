@@ -23,6 +23,8 @@ type Settings = {
     zoom_student_client?: 'web' | 'app';
     zoom_parent_live?: boolean;
     zoom_redirect_uri?: string;
+    zoom_scopes?: string;
+    zoom_can_create?: boolean;
 };
 
 function Switch({ on, onClick }: { on: boolean; onClick: () => void }) {
@@ -57,6 +59,8 @@ function SettingsInner() {
         zoom_staff_client: 'web' as 'web' | 'app',
         zoom_student_client: 'web' as 'web' | 'app',
         zoom_parent_live: false,
+        zoom_scopes: '',
+        zoom_can_create: false,
     });
 
     const apply = (data: Settings) => {
@@ -78,6 +82,8 @@ function SettingsInner() {
             zoom_staff_client: data.zoom_staff_client === 'app' ? 'app' : 'web',
             zoom_student_client: data.zoom_student_client === 'app' ? 'app' : 'web',
             zoom_parent_live: !!data.zoom_parent_live,
+            zoom_scopes: data.zoom_scopes || '',
+            zoom_can_create: !!data.zoom_can_create,
         });
     };
 
@@ -249,8 +255,16 @@ function SettingsInner() {
                         {!form.zoom_connected && (
                             <div className="lc-info">Access Token not generated, Please authenticate your Account.</div>
                         )}
-                        {form.zoom_connected && (
-                            <p className="lc-ok mb-3">Access token generated{form.zoom_email ? ` for ${form.zoom_email}` : ''}.</p>
+                        {form.zoom_connected && form.zoom_can_create && (
+                            <p className="lc-ok mb-3">Access token generated{form.zoom_email ? ` for ${form.zoom_email}` : ''}. Meeting create is allowed.</p>
+                        )}
+                        {form.zoom_connected && !form.zoom_can_create && (
+                            <div className="lc-info mb-3" style={{ background: '#fff7ed', color: '#c2410c' }}>
+                                Token mil gaya lekin <strong>meeting:write:meeting</strong> scope nahi hai. Zoom Marketplace → Scopes mein yeh add karo, Save, phir
+                                {' '}<a href="https://marketplace.zoom.us/user/installed" target="_blank" rel="noreferrer">Installed Apps</a> se yeh app Remove karo,
+                                yahan Disconnect, phir Get Access Token.
+                                {form.zoom_scopes ? ` Current scopes: ${form.zoom_scopes}` : ''}
+                            </div>
                         )}
                         <div className="lc-zoom-grid">
                             <div>
