@@ -658,6 +658,7 @@ router.get('/zoom/connect', async (req, res) => {
         url.searchParams.set('client_id', s.zoom_client_id);
         url.searchParams.set('redirect_uri', redirectUri);
         url.searchParams.set('state', state);
+        url.searchParams.set('scope', 'meeting:write:meeting user:read:user user:read:email');
         res.json({ url: url.toString(), redirect_uri: redirectUri });
     } catch (err) {
         console.error('GET /live-classes/zoom/connect', err.message);
