@@ -53,6 +53,49 @@ export default function AttendanceSettingsHubPage() {
 
             {/* 2 Main Premium Navigation Cards */}
             <div className="row g-4">
+                <div className="col-12 col-lg-6">
+                    <Link href="/attendance/settings/qr" className="text-decoration-none">
+                        <div className="card border-0 shadow-sm rounded-4 h-100 p-4 p-md-5 position-relative overflow-hidden hub-card"
+                            style={{ background: '#ffffff', borderTop: '4px solid var(--primary-teal)', transition: 'all 0.25s ease' }}>
+                            <div className="d-flex align-items-start justify-content-between mb-4">
+                                <div className="d-flex align-items-center gap-3">
+                                    <div className="rounded-4 d-flex align-items-center justify-content-center text-white flex-shrink-0"
+                                        style={{ width: 56, height: 56, background: 'linear-gradient(135deg, var(--primary-dark), var(--primary-teal))', boxShadow: '0 8px 18px rgba(33, 94, 97, 0.25)', fontSize: '1.6rem' }}>
+                                        <i className="bi bi-qr-code-scan" />
+                                    </div>
+                                    <div>
+                                        <span className="badge rounded-pill px-3 py-1 text-uppercase fw-bold mb-1"
+                                            style={{ background: 'rgba(33, 94, 97, 0.1)', color: 'var(--primary-teal)', fontSize: '0.72rem' }}>
+                                            QR Module
+                                        </span>
+                                        <h3 className="fw-bold mb-0 fs-4" style={{ color: 'var(--primary-dark)' }}>
+                                            QR Code Attendance
+                                        </h3>
+                                    </div>
+                                </div>
+                                <div className="rounded-circle d-flex align-items-center justify-content-center arrow-circle"
+                                    style={{ width: 42, height: 42, background: '#f8f9fa', border: '1.5px solid #dee2e6', color: '#6c757d' }}>
+                                    <i className="bi bi-arrow-right-short fs-4" />
+                                </div>
+                            </div>
+                            <p className="text-secondary mb-4" style={{ lineHeight: '1.6', fontSize: '0.92rem' }}>
+                                Auto attendance, scanning gun or phone/webcam camera, and GPS capture for every QR check-in.
+                            </p>
+                            <div className="d-flex flex-wrap gap-2 mb-4">
+                                <span className="badge rounded-pill px-3 py-2 fw-semibold" style={{ background: '#f8f9fa', color: 'var(--primary-dark)', border: '1px solid #e9ecef', fontSize: '0.78rem' }}>
+                                    <i className="bi bi-upc-scan me-1.5" style={{ color: 'var(--primary-teal)' }} /> Gun / Camera
+                                </span>
+                                <span className="badge rounded-pill px-3 py-2 fw-semibold" style={{ background: '#f8f9fa', color: 'var(--primary-dark)', border: '1px solid #e9ecef', fontSize: '0.78rem' }}>
+                                    <i className="bi bi-geo-alt-fill me-1.5 text-danger" /> Location required
+                                </span>
+                            </div>
+                            <div className="d-flex align-items-center justify-content-between pt-3 border-top mt-auto">
+                                <span className="text-muted small fw-semibold">Configure QR scanner</span>
+                                <span className="fw-bold" style={{ color: 'var(--primary-teal)', fontSize: '0.88rem' }}>Open QR Settings</span>
+                            </div>
+                        </div>
+                    </Link>
+                </div>
                 {/* 1. Staff Attendance Setting Card (Disabled/Commented Out)
                 <div className="col-12 col-lg-6">
                     <Link href="/attendance/settings/staff" className="text-decoration-none">

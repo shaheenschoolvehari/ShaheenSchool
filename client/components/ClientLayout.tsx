@@ -212,6 +212,8 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Student History', href: '/attendance/students/history' },
       { label: 'Staff Attendance', href: '/attendance/staff' },
       { label: 'Staff History', href: '/attendance/staff/history' },
+      { label: 'QR Scan', href: '/attendance/scan' },
+      { label: 'QR Settings', href: '/attendance/settings/qr' },
       { label: 'Attendance Settings', href: '/attendance/settings/students' }
     ]
   },
@@ -283,8 +285,10 @@ const NAV_PERMISSION_MAP: Record<string, string> = {
   '/attendance/students/history': 'attendance.students.history',
   '/attendance/staff': 'attendance.staff',
   '/attendance/staff/history': 'attendance.staff.history',
+  '/attendance/scan': 'attendance.scan',
   '/attendance/settings': 'attendance.settings',
   '/attendance/settings/students': 'attendance.settings',
+  '/attendance/settings/qr': 'attendance.settings',
   '/announcements': 'announcements.list',
   '/announcements/create': 'announcements.create',
   '/announcements/edit': 'announcements.create',
@@ -353,6 +357,8 @@ const SUB_ICON_MAP: Record<string, string> = {
   '/attendance/students/history': 'bi-clock-history',
   '/attendance/staff': 'bi-person-badge-fill',
   '/attendance/staff/history': 'bi-calendar2-week-fill',
+  '/attendance/scan': 'bi-qr-code-scan',
+  '/attendance/settings/qr': 'bi-qr-code',
   '/attendance/settings/students': 'bi-sliders2',
   '/announcements': 'bi-megaphone-fill',
   '/announcements/create': 'bi-plus-circle-fill',

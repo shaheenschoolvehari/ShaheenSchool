@@ -17,6 +17,10 @@ interface DailyAttendanceDetail {
     is_out_early?: boolean;
     remarks?: string | null;
     holiday_name?: string;
+    mark_source?: string;
+    scanner_type?: string;
+    in_location_label?: string | null;
+    out_location_label?: string | null;
 }
 
 interface StaffHistory {
@@ -79,9 +83,14 @@ function AttBadge({ detail, dateStr }: { detail: DailyAttendanceDetail | string;
     const isLate = typeof detail === 'object' ? detail?.is_in_late : status === 'Late';
     const isEarly = typeof detail === 'object' ? detail?.is_out_early : false;
 
+    const isQr = typeof detail === 'object' && detail?.mark_source === 'qr';
+    const inLoc = typeof detail === 'object' ? detail?.in_location_label : '';
+    const outLoc = typeof detail === 'object' ? detail?.out_location_label : '';
     let tooltipText = `${dateStr} · Status: ${status}`;
     if (inTime) tooltipText += ` | IN: ${inTime}${isLate ? ' (Late)' : ''}`;
     if (outTime) tooltipText += ` | OUT: ${outTime}${isEarly ? ' (Early Exit)' : ''}`;
+    if (isQr && inLoc) tooltipText += ` | IN loc: ${inLoc}`;
+    if (isQr && outLoc) tooltipText += ` | OUT loc: ${outLoc}`;
 
     return (
         <div className="d-flex flex-column align-items-center justify-content-center py-1" title={tooltipText}>
@@ -98,10 +107,14 @@ function AttBadge({ detail, dateStr }: { detail: DailyAttendanceDetail | string;
                     background: S_BG[status] ?? '#f1f3f5',
                     color: S_COLOR[status] ?? '#6c757d',
                     border: `1.5px solid ${(S_COLOR[status] ?? '#6c757d')}44`,
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                    position: 'relative'
                 }}
             >
                 {S_ABBR[status] ?? '—'}
+                {isQr && (
+                    <i className="bi bi-geo-alt-fill" style={{ position: 'absolute', right: -5, bottom: -4, fontSize: 9, color: '#dc2626' }} />
+                )}
             </span>
 
             {/* Micro Time Indicators below badge (24h format) */}

@@ -3,26 +3,52 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 
 interface ClassItem { class_id: number; class_name: string; }
+type DailyCell = string | {
+    status: string;
+    mark_source?: string;
+    scanner_type?: string;
+    latitude?: number | null;
+    longitude?: number | null;
+    location_label?: string | null;
+};
+
 interface StudentHistory {
     student_id: number; first_name: string; last_name: string;
     father_name?: string;
     admission_no: string; roll_no: string | null;
     present: number; absent: number; late: number; leave: number; holiday?: number;
-    total_days: number; daily: Record<string, string>;
+    total_days: number; daily: Record<string, DailyCell>;
 }
 
 const S_COLOR: Record<string, string> = { Present: '#0d9e6e', Absent: '#e13232', Late: '#e6860a', Leave: '#1a6fd4', Holiday: '#7c3aed' };
 const S_ABBR: Record<string, string> = { Present: 'P', Absent: 'A', Late: 'L', Leave: 'V', Holiday: 'H' };
 const S_BG: Record<string, string> = { Present: '#e6f9f3', Absent: '#fde8e8', Late: '#fef6e4', Leave: '#e8f0fd', Holiday: '#f3e8ff' };
 
-function AttBadge({ status }: { status: string }) {
+function cellStatus(value: DailyCell | undefined) {
+    if (!value) return '';
+    return typeof value === 'object' ? value.status : value;
+}
+
+function AttBadge({ value }: { value: DailyCell }) {
+    const status = cellStatus(value);
+    const qr = typeof value === 'object' && value.mark_source === 'qr';
+    const loc = typeof value === 'object' ? (value.location_label || (value.latitude != null ? `${value.latitude}, ${value.longitude}` : '')) : '';
+    const title = qr ? `${status} · QR scan${loc ? ` · ${loc}` : ''}` : status;
     return (
-        <span title={status} style={{
+        <span title={title} style={{
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             width: 26, height: 26, borderRadius: '50%', fontSize: '0.68rem', fontWeight: 700,
             background: S_BG[status] ?? '#f1f3f5', color: S_COLOR[status] ?? '#6c757d',
-            border: `1.5px solid ${(S_COLOR[status] ?? '#6c757d')}22`
-        }}>{S_ABBR[status] ?? '—'}</span>
+            border: `1.5px solid ${(S_COLOR[status] ?? '#6c757d')}22`,
+            position: 'relative'
+        }}>
+            {S_ABBR[status] ?? '—'}
+            {qr && (
+                <i className="bi bi-geo-alt-fill" title={loc || 'QR location'} style={{
+                    position: 'absolute', right: -5, bottom: -4, fontSize: 9, color: '#dc2626'
+                }} />
+            )}
+        </span>
     );
 }
 
@@ -435,7 +461,7 @@ export default function StudentAttendanceHistoryPage() {
                                                     </td>
                                                     {visibleDates.map(d => (
                                                         <td key={d} className="text-center" style={{ padding: '5px 3px', background: filterDate ? '#fffdf0' : undefined }}>
-                                                            {s.daily[d] ? <AttBadge status={s.daily[d]} /> : <span style={{ color: '#dee2e6', fontSize: '0.65rem' }}>—</span>}
+                                                            {s.daily[d] ? <AttBadge value={s.daily[d]} /> : <span style={{ color: '#dee2e6', fontSize: '0.65rem' }}>—</span>}
                                                         </td>
                                                     ))}
                                                     {[s.present, s.absent, s.late, s.leave].map((n, i) => (

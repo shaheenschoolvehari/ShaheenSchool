@@ -1880,6 +1880,7 @@ export default function StudentProfile({ params }: { params: { id: string } }) {
                                                                 <th className="py-2">Day</th>
                                                                 <th className="py-2">Status</th>
                                                                 <th className="py-2">Class</th>
+                                                                <th className="py-2">Location</th>
                                                                 <th className="py-2">Remarks</th>
                                                             </tr>
                                                         </thead>
@@ -1899,6 +1900,14 @@ export default function StudentProfile({ params }: { params: { id: string } }) {
                                                                             </span>
                                                                         </td>
                                                                         <td className="text-muted small">{r.class_name || '—'}</td>
+                                                                        <td className="text-muted small">
+                                                                            {r.mark_source === 'qr' ? (
+                                                                                <span title={r.location_label || ''}>
+                                                                                    <i className="bi bi-geo-alt-fill text-danger me-1" />
+                                                                                    {r.location_label || (r.latitude != null ? `${r.latitude}, ${r.longitude}` : 'QR')}
+                                                                                </span>
+                                                                            ) : '—'}
+                                                                        </td>
                                                                         <td className="text-muted small">{r.remarks || '—'}</td>
                                                                     </tr>
                                                                 );
