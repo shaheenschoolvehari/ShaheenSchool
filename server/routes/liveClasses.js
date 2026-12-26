@@ -127,6 +127,20 @@ async function ensureTables() {
         CREATE INDEX IF NOT EXISTS idx_live_classes_start ON live_classes(start_at DESC);
         CREATE INDEX IF NOT EXISTS idx_live_classes_teacher ON live_classes(teacher_employee_id, start_at DESC);
         CREATE INDEX IF NOT EXISTS idx_live_classes_status ON live_classes(status);
+
+        ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_client_id TEXT;
+        ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_client_secret TEXT;
+        ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_refresh_token TEXT;
+        ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_access_token TEXT;
+        ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_token_expiry TIMESTAMP;
+        ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_email TEXT;
+        ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_teacher_credential BOOLEAN DEFAULT FALSE;
+        ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_staff_client VARCHAR(20) DEFAULT 'web';
+        ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_student_client VARCHAR(20) DEFAULT 'web';
+        ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_parent_live BOOLEAN DEFAULT FALSE;
+        ALTER TABLE live_classes ADD COLUMN IF NOT EXISTS provider VARCHAR(20) DEFAULT 'google';
+        ALTER TABLE live_classes ADD COLUMN IF NOT EXISTS zoom_meeting_id TEXT;
+        ALTER TABLE live_classes ADD COLUMN IF NOT EXISTS host_url TEXT;
     `);
 }
 
@@ -155,7 +169,23 @@ function publicSettings(row) {
         calendar_api_enabled: !!s.calendar_api_enabled,
         google_connected: !!s.refresh_token,
         google_email: s.google_email || '',
+        zoom_client_id: s.zoom_client_id || '',
+        zoom_client_secret_set: !!s.zoom_client_secret,
+        zoom_connected: !!s.zoom_refresh_token,
+        zoom_email: s.zoom_email || '',
+        zoom_teacher_credential: !!s.zoom_teacher_credential,
+        zoom_staff_client: s.zoom_staff_client === 'app' ? 'app' : 'web',
+        zoom_student_client: s.zoom_student_client === 'app' ? 'app' : 'web',
+        zoom_parent_live: !!s.zoom_parent_live,
+        google_ready: !!s.calendar_api_enabled && !!s.refresh_token,
+        zoom_ready: !!s.zoom_refresh_token,
     };
+}
+
+function zoomAppJoin(meetingId, password) {
+    if (!meetingId) return null;
+    const pwd = password ? `&pwd=${encodeURIComponent(password)}` : '';
+    return `zoommtg://zoom.us/join?confno=${meetingId}${pwd}`;
 }
 
 async function getAccessToken(settings) {
@@ -227,6 +257,80 @@ async function createMeetEvent({ title, startAt, endAt, description }) {
     return { meetUrl, eventId: data.id };
 }
 
+async function getZoomAccessToken(settings) {
+    if (!settings.zoom_refresh_token || !settings.zoom_client_id || !settings.zoom_client_secret) {
+        throw new Error('Get Zoom Access Token in Online Class Settings first');
+    }
+    const expiry = settings.zoom_token_expiry ? new Date(settings.zoom_token_expiry).getTime() : 0;
+    if (settings.zoom_access_token && expiry > Date.now() + 60000) {
+        return settings.zoom_access_token;
+    }
+    const basic = Buffer.from(`${settings.zoom_client_id}:${settings.zoom_client_secret}`).toString('base64');
+    const res = await fetch('https://zoom.us/oauth/token', {
+        method: 'POST',
+        headers: {
+            Authorization: `Basic ${basic}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+            grant_type: 'refresh_token',
+            refresh_token: settings.zoom_refresh_token,
+        }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.access_token) {
+        throw new Error(data.reason || data.error_description || data.error || 'Zoom token expired. Get Access Token again.');
+    }
+    const tokenExpiry = new Date(Date.now() + (Number(data.expires_in) || 3500) * 1000);
+    await pool.query(
+        `UPDATE live_class_settings
+         SET zoom_access_token = $1, zoom_token_expiry = $2, zoom_refresh_token = COALESCE($3, zoom_refresh_token), updated_at = NOW()
+         WHERE id = 1`,
+        [data.access_token, tokenExpiry, data.refresh_token || null]
+    );
+    return data.access_token;
+}
+
+async function createZoomMeeting({ title, startAt, duration, immediate }) {
+    const settings = await loadSettings();
+    const token = await getZoomAccessToken(settings);
+    const payload = {
+        topic: title.slice(0, 200),
+        type: immediate ? 1 : 2,
+        duration: Math.max(10, duration || 40),
+        timezone: TZ,
+        settings: {
+            join_before_host: true,
+            waiting_room: false,
+            host_video: true,
+            participant_video: true,
+            mute_upon_entry: true,
+            approval_type: 2,
+        },
+    };
+    if (!immediate) {
+        payload.start_time = new Date(startAt).toISOString();
+    }
+    const res = await fetch('https://api.zoom.us/v2/users/me/meetings', {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+        throw new Error(data.message || data.reason || 'Could not create Zoom meeting. Check Zoom app scopes and Get Access Token.');
+    }
+    return {
+        joinUrl: data.join_url,
+        startUrl: data.start_url,
+        meetingId: data.id != null ? String(data.id) : null,
+        password: data.password || '',
+    };
+}
+
 function sessionRow(r) {
     if (!r) return r;
     return {
@@ -259,16 +363,21 @@ async function classStrength(classId, sectionId) {
     return r.rows[0]?.n || 0;
 }
 
-async function notifyClassStudents(session) {
+async function notifyClassStudents(session, settings) {
     if (!session.class_id) return;
+    const cfg = settings || await loadSettings();
+    const platform = session.provider === 'zoom' ? 'Zoom' : 'Google Meet';
     const title = 'Live class started';
-    const message = `"${session.title}" is live. Tap to join Google Meet.`;
-    const link = session.meet_url || '/live-classes';
+    const message = `"${session.title}" is live on ${platform}. Tap to join.`;
+    let link = session.meet_url || '/live-classes';
+    if (session.provider === 'zoom' && cfg.zoom_student_client === 'app' && session.zoom_meeting_id) {
+        link = zoomAppJoin(session.zoom_meeting_id) || link;
+    }
     const params = [title, message, link, session.class_id];
     let where = `s.class_id = $4 AND LOWER(COALESCE(s.status, 'Active')) = 'active'`;
     if (session.section_id) {
         params.push(session.section_id);
-        where += ` AND s.section_id = $5`;
+        where += ` AND s.section_id = $${params.length}`;
     }
     await pool.query(
         `INSERT INTO notifications
@@ -278,6 +387,22 @@ async function notifyClassStudents(session) {
          WHERE ${where}`,
         params
     );
+    if (cfg.zoom_parent_live) {
+        const famParams = [title, message, link, session.class_id];
+        let famWhere = `s.class_id = $4 AND s.family_id IS NOT NULL AND TRIM(s.family_id) <> '' AND LOWER(COALESCE(s.status, 'Active')) = 'active'`;
+        if (session.section_id) {
+            famParams.push(session.section_id);
+            famWhere += ` AND s.section_id = $${famParams.length}`;
+        }
+        await pool.query(
+            `INSERT INTO notifications
+                (user_id, family_id, student_id, role, required_permission, type, title, message, link, is_read, created_at)
+             SELECT NULL, s.family_id, s.student_id, 'student', NULL, 'live_class', $1, $2, $3, FALSE, NOW()
+             FROM students s
+             WHERE ${famWhere}`,
+            famParams
+        );
+    }
 }
 
 async function teacherOptions(ctx) {
@@ -381,9 +506,11 @@ router.get('/settings', async (req, res) => {
             return res.status(403).json({ error: 'Forbidden' });
         }
         const s = await loadSettings();
+        const base = apiPublicBase(req);
         res.json({
             ...publicSettings(s),
-            redirect_uri: `${apiPublicBase(req)}/live-classes/google/callback`,
+            redirect_uri: `${base}/live-classes/google/callback`,
+            zoom_redirect_uri: `${base}/live-classes/zoom/callback`,
         });
     } catch (err) {
         console.error('GET /live-classes/settings', err.message);
@@ -403,15 +530,31 @@ router.put('/settings', async (req, res) => {
         let secret = String(req.body.client_secret || '').trim();
         if (!secret || secret.includes('*')) secret = existing.client_secret || '';
         const enabled = req.body.calendar_api_enabled === true || req.body.calendar_api_enabled === 'true';
+        const zoomClientId = String(req.body.zoom_client_id != null ? req.body.zoom_client_id : existing.zoom_client_id || '').trim();
+        let zoomSecret = String(req.body.zoom_client_secret || '').trim();
+        if (!zoomSecret || zoomSecret.includes('*')) zoomSecret = existing.zoom_client_secret || '';
+        const staffClient = String(req.body.zoom_staff_client || existing.zoom_staff_client || 'web') === 'app' ? 'app' : 'web';
+        const studentClient = String(req.body.zoom_student_client || existing.zoom_student_client || 'web') === 'app' ? 'app' : 'web';
+        const teacherCred = req.body.zoom_teacher_credential === true || req.body.zoom_teacher_credential === 'true';
+        const parentLive = req.body.zoom_parent_live === true || req.body.zoom_parent_live === 'true';
         await pool.query(
             `UPDATE live_class_settings
              SET client_id = $1, client_secret = $2, calendar_api_enabled = $3,
-                 updated_by = $4, updated_at = NOW()
+                 zoom_client_id = $4, zoom_client_secret = $5,
+                 zoom_teacher_credential = $6, zoom_staff_client = $7, zoom_student_client = $8, zoom_parent_live = $9,
+                 updated_by = $10, updated_at = NOW()
              WHERE id = 1`,
-            [clientId || null, secret || null, enabled, ctx.userId]
+            [clientId || null, secret || null, enabled,
+                zoomClientId || null, zoomSecret || null,
+                teacherCred, staffClient, studentClient, parentLive, ctx.userId]
         );
         const fresh = await loadSettings();
-        res.json(publicSettings(fresh));
+        const base = apiPublicBase(req);
+        res.json({
+            ...publicSettings(fresh),
+            redirect_uri: `${base}/live-classes/google/callback`,
+            zoom_redirect_uri: `${base}/live-classes/zoom/callback`,
+        });
     } catch (err) {
         console.error('PUT /live-classes/settings', err.message);
         res.status(500).json({ error: 'Server Error' });
@@ -494,6 +637,103 @@ router.get('/google/callback', async (req, res) => {
     } catch (err) {
         console.error('GET /live-classes/google/callback', err.message);
         res.redirect(`${front}/live-classes/settings?google=error&msg=${encodeURIComponent(err.message)}`);
+    }
+});
+
+router.get('/zoom/connect', async (req, res) => {
+    try {
+        const ctx = await requireActor(req, res);
+        if (!ctx) return;
+        if (!hasLive(ctx, 'live.settings') && !isLiveLead(ctx)) {
+            return res.status(403).json({ error: 'Forbidden' });
+        }
+        const s = await loadSettings();
+        if (!s.zoom_client_id || !s.zoom_client_secret) {
+            return res.status(400).json({ error: 'Save Zoom API Key and API Secret first' });
+        }
+        const redirectUri = `${apiPublicBase(req)}/live-classes/zoom/callback`;
+        const state = encodeOAuthState(ctx.userId, frontendBase(req));
+        const url = new URL('https://zoom.us/oauth/authorize');
+        url.searchParams.set('response_type', 'code');
+        url.searchParams.set('client_id', s.zoom_client_id);
+        url.searchParams.set('redirect_uri', redirectUri);
+        url.searchParams.set('state', state);
+        res.json({ url: url.toString(), redirect_uri: redirectUri });
+    } catch (err) {
+        console.error('GET /live-classes/zoom/connect', err.message);
+        res.status(500).json({ error: 'Server Error' });
+    }
+});
+
+router.get('/zoom/callback', async (req, res) => {
+    const parsed = decodeOAuthState(req.query.state);
+    const front = parsed.origin || frontendBase(req);
+    try {
+        const { code, error } = req.query;
+        if (error) {
+            return res.redirect(`${front}/live-classes/settings?zoom=error&msg=${encodeURIComponent(String(error))}`);
+        }
+        const userId = parsed.userId;
+        if (!code || !userId) {
+            return res.redirect(`${front}/live-classes/settings?zoom=error&msg=${encodeURIComponent('Missing code')}`);
+        }
+        const s = await loadSettings();
+        const redirectUri = `${apiPublicBase(req)}/live-classes/zoom/callback`;
+        const basic = Buffer.from(`${s.zoom_client_id}:${s.zoom_client_secret}`).toString('base64');
+        const tokenRes = await fetch('https://zoom.us/oauth/token', {
+            method: 'POST',
+            headers: {
+                Authorization: `Basic ${basic}`,
+                'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: new URLSearchParams({
+                grant_type: 'authorization_code',
+                code: String(code),
+                redirect_uri: redirectUri,
+            }),
+        });
+        const tokens = await tokenRes.json();
+        if (!tokenRes.ok || !tokens.access_token) {
+            const msg = tokens.reason || tokens.error_description || tokens.error || 'Zoom did not return an access token.';
+            return res.redirect(`${front}/live-classes/settings?zoom=error&msg=${encodeURIComponent(msg)}`);
+        }
+        let email = '';
+        try {
+            const me = await fetch('https://api.zoom.us/v2/users/me', { headers: { Authorization: `Bearer ${tokens.access_token}` } });
+            const info = await me.json();
+            email = info.email || info.user_email || '';
+        } catch { /* optional */ }
+        const tokenExpiry = new Date(Date.now() + (Number(tokens.expires_in) || 3500) * 1000);
+        await pool.query(
+            `UPDATE live_class_settings
+             SET zoom_refresh_token = $1, zoom_access_token = $2, zoom_token_expiry = $3, zoom_email = $4, updated_by = $5, updated_at = NOW()
+             WHERE id = 1`,
+            [tokens.refresh_token || s.zoom_refresh_token || null, tokens.access_token, tokenExpiry, email || null, userId]
+        );
+        res.redirect(`${front}/live-classes/settings?zoom=connected`);
+    } catch (err) {
+        console.error('GET /live-classes/zoom/callback', err.message);
+        res.redirect(`${front}/live-classes/settings?zoom=error&msg=${encodeURIComponent(err.message)}`);
+    }
+});
+
+router.post('/zoom/disconnect', async (req, res) => {
+    try {
+        const ctx = await requireActor(req, res);
+        if (!ctx) return;
+        if (!hasLive(ctx, 'live.settings') && !isLiveLead(ctx)) {
+            return res.status(403).json({ error: 'Forbidden' });
+        }
+        await pool.query(
+            `UPDATE live_class_settings
+             SET zoom_refresh_token = NULL, zoom_access_token = NULL, zoom_token_expiry = NULL, zoom_email = NULL, updated_by = $1, updated_at = NOW()
+             WHERE id = 1`,
+            [ctx.userId]
+        );
+        res.json({ ok: true });
+    } catch (err) {
+        console.error('POST /live-classes/zoom/disconnect', err.message);
+        res.status(500).json({ error: 'Server Error' });
     }
 });
 
@@ -678,26 +918,53 @@ router.post('/', async (req, res) => {
         if (!isLiveLead(ctx)) teacherId = ctx.employeeId;
 
         const settings = await loadSettings();
-        if (!settings.calendar_api_enabled || !settings.refresh_token) {
-            return res.status(400).json({ error: 'Connect Google Calendar in Online Class Settings before launching a class' });
+        const provider = String(b.provider || 'google').toLowerCase() === 'zoom' ? 'zoom' : 'google';
+        let meetUrl = null;
+        let hostUrl = null;
+        let googleEventId = null;
+        let zoomMeetingId = null;
+
+        if (provider === 'zoom') {
+            if (!settings.zoom_refresh_token) {
+                return res.status(400).json({ error: 'Get Zoom Access Token in Online Class Settings before launching a Zoom class' });
+            }
+            const zoom = await createZoomMeeting({
+                title,
+                startAt,
+                duration,
+                immediate: launchMode === 'immediate',
+            });
+            meetUrl = (settings.zoom_student_client === 'app' && zoom.meetingId)
+                ? (zoomAppJoin(zoom.meetingId, zoom.password) || zoom.joinUrl)
+                : zoom.joinUrl;
+            hostUrl = zoom.startUrl;
+            zoomMeetingId = zoom.meetingId;
+        } else {
+            if (!settings.calendar_api_enabled || !settings.refresh_token) {
+                return res.status(400).json({ error: 'Connect Google Calendar in Online Class Settings before launching a Meet class' });
+            }
+            const meet = await createMeetEvent({
+                title,
+                startAt,
+                endAt,
+                description: `${title}\nClass: ${classRow.rows[0]?.class_name || ''} ${secRow.rows[0]?.section_name || ''}`,
+            });
+            meetUrl = meet.meetUrl;
+            googleEventId = meet.eventId;
         }
 
-        const meet = await createMeetEvent({
-            title,
-            startAt,
-            endAt,
-            description: `${title}\nClass: ${classRow.rows[0]?.class_name || ''} ${secRow.rows[0]?.section_name || ''}`,
-        });
         const strength = await classStrength(classId, sectionId);
         const status = launchMode === 'immediate' ? 'live' : 'scheduled';
         const ins = await pool.query(
             `INSERT INTO live_classes
                 (title, class_id, section_id, subject_id, teacher_employee_id, created_by,
-                 launch_mode, status, start_at, end_at, duration_minutes, meet_url, google_event_id, class_strength)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+                 launch_mode, status, start_at, end_at, duration_minutes, meet_url, google_event_id, class_strength,
+                 provider, zoom_meeting_id, host_url)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
              RETURNING session_id`,
             [title, classId, sectionId, subjectId, teacherId, ctx.userId,
-                launchMode, status, startAt, endAt, duration, meet.meetUrl, meet.eventId, strength]
+                launchMode, status, startAt, endAt, duration, meetUrl, googleEventId, strength,
+                provider, zoomMeetingId, hostUrl]
         );
         const full = await pool.query(`${SESSION_SELECT} WHERE lc.session_id = $1`, [ins.rows[0].session_id]);
         const row = full.rows[0];

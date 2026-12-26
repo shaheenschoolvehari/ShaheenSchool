@@ -902,6 +902,20 @@ async function runEssentialMigrations() {
             CREATE INDEX IF NOT EXISTS idx_live_classes_teacher ON live_classes(teacher_employee_id, start_at DESC);
             CREATE INDEX IF NOT EXISTS idx_live_classes_status ON live_classes(status);
 
+            ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_client_id TEXT;
+            ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_client_secret TEXT;
+            ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_refresh_token TEXT;
+            ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_access_token TEXT;
+            ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_token_expiry TIMESTAMP;
+            ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_email TEXT;
+            ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_teacher_credential BOOLEAN DEFAULT FALSE;
+            ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_staff_client VARCHAR(20) DEFAULT 'web';
+            ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_student_client VARCHAR(20) DEFAULT 'web';
+            ALTER TABLE live_class_settings ADD COLUMN IF NOT EXISTS zoom_parent_live BOOLEAN DEFAULT FALSE;
+            ALTER TABLE live_classes ADD COLUMN IF NOT EXISTS provider VARCHAR(20) DEFAULT 'google';
+            ALTER TABLE live_classes ADD COLUMN IF NOT EXISTS zoom_meeting_id TEXT;
+            ALTER TABLE live_classes ADD COLUMN IF NOT EXISTS host_url TEXT;
+
             INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
             SELECT id, 'live.classes', TRUE, TRUE, FALSE
             FROM app_roles
