@@ -10,6 +10,7 @@ import { requestMobileNotificationPermissions, triggerNativeDeviceNotification, 
 import { installMobilePrint } from '@/utils/nativePrint';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { AnnouncementPopup } from '@/components/announcements/AnnouncementPopup';
+import { GlobalSearch } from '@/components/GlobalSearch';
 
 if (typeof window !== 'undefined') {
   installMobilePrint();
@@ -660,6 +661,7 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
           </div>
         </Link>
         <div className="sl-topbar-right">
+          <GlobalSearch variant="mobile" />
           <NotificationBell variant="light" />
         </div>
       </header>
@@ -697,20 +699,6 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
             </button>
           )}
         </div>
-
-        {!isMobile && (
-          <div className="sl-pin-row">
-            <button
-              type="button"
-              onClick={togglePin}
-              className={`sl-toggle${isPinned ? ' sl-toggle-pinned' : ''}`}
-              title={isPinned ? 'Unpin Sidebar (Auto-collapse on mouse leave)' : 'Pin Sidebar (Keep expanded)'}
-              aria-label={isPinned ? 'Unpin Sidebar' : 'Pin Sidebar'}
-            >
-              <i className={`bi ${isPinned ? 'bi-pin-angle-fill' : 'bi-pin-angle'}`} />
-            </button>
-          </div>
-        )}
 
         <div className="sl-sep sl-sep-header" />
 
@@ -760,6 +748,24 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
         </nav>
 
         <div className="sl-sep sl-sep-user" />
+
+        {!isMobile && (
+          <div className="sl-dock">
+            <button
+              type="button"
+              onClick={togglePin}
+              className={`sl-dock-btn${isPinned ? ' is-pinned' : ''}`}
+              title={isPinned ? 'Collapse sidebar' : 'Keep sidebar open'}
+              aria-label={isPinned ? 'Collapse sidebar' : 'Keep sidebar open'}
+              aria-pressed={isPinned}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3.4" y="4.4" width="17.2" height="15.2" rx="4.2" />
+                <rect x="3.4" y="4.4" width="5.4" height="15.2" rx="0" className="sl-dock-rail" />
+              </svg>
+            </button>
+          </div>
+        )}
 
         {/* User zone — mobile drawer only; desktop profile lives in sl-desk-bar */}
         {user && (
@@ -1093,6 +1099,7 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
             ) : null}
           </span>
         </Link>
+        <GlobalSearch variant="desktop" />
         <div className="sl-desk-right">
           <div className="sl-desk-bar-actions">
             <NotificationBell />
