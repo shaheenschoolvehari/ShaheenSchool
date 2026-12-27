@@ -1081,7 +1081,20 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
         hasPermission={hasPermission}
         schoolSettings={schoolSettings}
       />
-      <main className="sl-main">{children}</main>
+      <div className="sl-workspace">
+        <header className="sl-desk-bar">
+          <div className="sl-desk-bar-title">
+            <span className="sl-desk-bar-name">{schoolSettings.school_name}</span>
+            {schoolSettings.tagline ? (
+              <span className="sl-desk-bar-tag">{schoolSettings.tagline}</span>
+            ) : null}
+          </div>
+          <div className="sl-desk-bar-actions">
+            <NotificationBell />
+          </div>
+        </header>
+        <main className="sl-main">{children}</main>
+      </div>
       <ToastContainer position="top-right" autoClose={3000} hideProgressBar={false} newestOnTop={false} closeOnClick pauseOnFocusLoss draggable pauseOnHover theme="light" />
     </div>
   );

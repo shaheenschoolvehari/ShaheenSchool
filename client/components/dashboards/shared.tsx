@@ -157,7 +157,7 @@ export function DashShell({
   }, []);
 
   return (
-    <div style={{ minHeight: '100vh', background: '#f4f7f6', padding: '0 0 48px' }}>
+    <div className="dash-shell">
       {/* Top Green Hero Header - Flush top, rounded bottom corners */}
       <div className="dash-hero" style={{
         background: 'linear-gradient(135deg, #1e3644 0%, #195053 100%)',
@@ -170,7 +170,7 @@ export function DashShell({
         borderBottom: '1px solid rgba(255,255,255,0.1)',
       }}>
         {/* Background Ambient Accents Container */}
-        <div style={{ position: 'absolute' as const, inset: 0, overflow: 'hidden', borderRadius: '0 0 24px 24px', pointerEvents: 'none' as const }}>
+        <div style={{ position: 'absolute' as const, inset: 0, overflow: 'hidden', borderRadius: 'inherit', pointerEvents: 'none' as const }}>
           <div style={{ position: 'absolute' as const, top: -40, right: -40, width: 220, height: 220, borderRadius: '50%', background: 'rgba(255,255,255,0.04)', pointerEvents: 'none' as const }} />
           <div style={{ position: 'absolute' as const, bottom: -60, right: 140, width: 180, height: 180, borderRadius: '50%', background: 'rgba(255,255,255,0.03)', pointerEvents: 'none' as const }} />
         </div>
