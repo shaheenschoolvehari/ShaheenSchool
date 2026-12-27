@@ -2,8 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 
-import { NotificationBell } from '../notifications/NotificationBell';
-
 // Quick Actions Dropdown Component
 export function QuickActionsDropdown() {
   const [open, setOpen] = useState(false);
@@ -135,78 +133,14 @@ export function QuickActionsDropdown() {
 
 // Page Shell
 export function DashShell({
-  children, title, subtitle, actions, greeting,
+  children,
 }: {
-  children: React.ReactNode; title: string;
+  children: React.ReactNode; title?: string;
   subtitle?: string; actions?: React.ReactNode; greeting?: string;
 }) {
-  const [logoUrl, setLogoUrl] = useState<string>('');
-
-  useEffect(() => {
-    fetch(API + '/settings')
-      .then(res => res.json())
-      .then(data => {
-        if (data && data.logo_url) {
-          const src = data.logo_url.startsWith('data:') || data.logo_url.startsWith('http')
-            ? data.logo_url
-            : `${API}${data.logo_url}?t=${Date.now()}`;
-          setLogoUrl(src);
-        }
-      })
-      .catch(() => { });
-  }, []);
-
   return (
     <div className="dash-shell">
-      {/* Top Green Hero Header - Flush top, rounded bottom corners */}
-      <div className="dash-hero" style={{
-        background: 'linear-gradient(135deg, #1e3644 0%, #195053 100%)',
-        padding: '24px 28px',
-        borderRadius: '0 0 24px 24px',
-        position: 'relative' as const,
-        zIndex: 100,
-        overflow: 'visible',
-        boxShadow: '0 6px 20px rgba(33,94,97,0.18)',
-        borderBottom: '1px solid rgba(255,255,255,0.1)',
-      }}>
-        {/* Background Ambient Accents Container */}
-        <div style={{ position: 'absolute' as const, inset: 0, overflow: 'hidden', borderRadius: 'inherit', pointerEvents: 'none' as const }}>
-          <div style={{ position: 'absolute' as const, top: -40, right: -40, width: 220, height: 220, borderRadius: '50%', background: 'rgba(255,255,255,0.04)', pointerEvents: 'none' as const }} />
-          <div style={{ position: 'absolute' as const, bottom: -60, right: 140, width: 180, height: 180, borderRadius: '50%', background: 'rgba(255,255,255,0.03)', pointerEvents: 'none' as const }} />
-        </div>
-
-        <div className="dash-hero-container" style={{ position: 'relative' as const, zIndex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' as const, gap: 16 }}>
-
-          {/* Left Side: Standard Logo Avatar + Title + Subtitle */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, minWidth: 0, flex: 1 }}>
-            <div className="dash-header-logo-avatar" title="School Logo">
-              {logoUrl ? (
-                <img src={logoUrl} alt="School Logo" style={{ width: '100%', height: '100%', objectFit: 'contain', padding: '3px' }} />
-              ) : (
-                <span style={{ fontSize: '1.6rem' }}>🏫</span>
-              )}
-            </div>
-
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <h1 style={{ fontSize: 24, fontWeight: 800, color: '#fff', margin: 0, letterSpacing: '-0.02em', lineHeight: 1.2 }}>{title}</h1>
-              {subtitle && (
-                <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.7)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <i className="bi bi-calendar3" style={{ fontSize: 11 }} />{subtitle}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Right Side: Quick Actions & Notification Bell (Bell Icon Most Right) */}
-          <div className="dash-actions-wrapper" style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
-            {actions || <QuickActionsDropdown />}
-            <NotificationBell />
-          </div>
-        </div>
-      </div>
-
-      {/* Main Content Area - Cards positioned cleanly BELOW the header */}
-      <div className="dash-content" style={{ padding: '0 28px', marginTop: 24, position: 'relative' as const, zIndex: 1 }}>
+      <div className="dash-content">
         {children}
       </div>
 
@@ -220,21 +154,6 @@ export function DashShell({
             opacity: 1;
             transform: translateY(0);
           }
-        }
-
-        @keyframes dashHeroFade {
-          from {
-            opacity: 0;
-            transform: translateY(-8px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-
-        .dash-hero {
-          animation: dashHeroFade 0.4s ease-out forwards;
         }
 
         .dash-stat-grid > div {
@@ -257,57 +176,6 @@ export function DashShell({
           transform: translateY(-3px) !important;
           box-shadow: 0 10px 28px rgba(35,61,77,0.12) !important;
           border-color: rgba(33,94,97,0.2) !important;
-        }
-
-        .dash-header-logo-avatar {
-          width: 52px;
-          height: 52px;
-          border-radius: 50%;
-          background: #ffffff;
-          border: 3px solid rgba(255,255,255,0.95);
-          box-shadow: 0 4px 14px rgba(0,0,0,0.18), 0 0 12px rgba(254,127,45,0.25);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-          cursor: pointer;
-          overflow: hidden;
-          transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-        }
-
-        .dash-header-logo-avatar:hover {
-          transform: scale(1.12) rotate(5deg) !important;
-          box-shadow: 0 8px 24px rgba(0,0,0,0.25), 0 0 20px rgba(254,127,45,0.6) !important;
-          border-color: #FE7F2D !important;
-        }
-
-        .quick-action-item:hover {
-          background: #f8fafc !important;
-          transform: translateX(4px);
-        }
-
-        @media (max-width: 991px) {
-          .dash-actions-wrapper {
-            display: none !important;
-          }
-        }
-
-        @media (max-width: 640px) {
-          .dash-hero {
-            padding: 16px 14px !important;
-            border-radius: 22px !important;
-          }
-          .dash-hero-container {
-            gap: 12px !important;
-          }
-          .dash-content {
-            padding: 0 !important;
-            margin-top: 12px !important;
-          }
-          .dash-header-logo-avatar {
-            width: 44px !important;
-            height: 44px !important;
-          }
         }
       `}</style>
     </div>
