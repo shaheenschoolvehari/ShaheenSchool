@@ -70,14 +70,25 @@ async function runEssentialMigrations() {
             ALTER TABLE admission_fee_ledger 
             ADD COLUMN IF NOT EXISTS discount NUMERIC(10,2) DEFAULT 0,
             ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(10,2) DEFAULT 0,
-            ADD COLUMN IF NOT EXISTS academic_year_id INTEGER REFERENCES academic_years(id) ON DELETE SET NULL;
+            ADD COLUMN IF NOT EXISTS academic_year_id INTEGER REFERENCES academic_years(id) ON DELETE SET NULL,
+            ADD COLUMN IF NOT EXISTS annual_total NUMERIC(10,2) DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS annual_paid NUMERIC(10,2) DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS annual_discount NUMERIC(10,2) DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS annual_status VARCHAR(20) DEFAULT 'paid',
+            ADD COLUMN IF NOT EXISTS annual_billed_slip_id INTEGER REFERENCES monthly_fee_slips(slip_id) ON DELETE SET NULL;
 
             UPDATE admission_fee_ledger SET academic_year_id = (SELECT id FROM academic_years WHERE is_active = TRUE ORDER BY id ASC LIMIT 1) WHERE academic_year_id IS NULL;
             CREATE INDEX IF NOT EXISTS idx_afl_academic_year ON admission_fee_ledger(academic_year_id);
+            CREATE INDEX IF NOT EXISTS idx_afl_annual_status ON admission_fee_ledger(annual_status);
+            CREATE INDEX IF NOT EXISTS idx_afl_annual_slip ON admission_fee_ledger(annual_billed_slip_id);
 
             ALTER TABLE fee_payments ADD COLUMN IF NOT EXISTS academic_year_id INTEGER REFERENCES academic_years(id) ON DELETE SET NULL;
             ALTER TABLE family_opb_payments ADD COLUMN IF NOT EXISTS academic_year_id INTEGER REFERENCES academic_years(id) ON DELETE SET NULL;
-            ALTER TABLE admission_fee_payments ADD COLUMN IF NOT EXISTS academic_year_id INTEGER REFERENCES academic_years(id) ON DELETE SET NULL;
+            ALTER TABLE admission_fee_payments
+            ADD COLUMN IF NOT EXISTS academic_year_id INTEGER REFERENCES academic_years(id) ON DELETE SET NULL,
+            ADD COLUMN IF NOT EXISTS annual_amount_paid NUMERIC(10,2) DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS annual_discount_amount NUMERIC(10,2) DEFAULT 0;
+            ALTER TABLE students ADD COLUMN IF NOT EXISTS annual_fee NUMERIC(10,2) DEFAULT 0;
             
             UPDATE fee_payments SET academic_year_id = (SELECT id FROM academic_years WHERE is_active = TRUE ORDER BY id ASC LIMIT 1) WHERE academic_year_id IS NULL;
             UPDATE family_opb_payments SET academic_year_id = (SELECT id FROM academic_years WHERE is_active = TRUE ORDER BY id ASC LIMIT 1) WHERE academic_year_id IS NULL;
