@@ -18,8 +18,13 @@
   /* 1. Main Background Colors */
   --bg-main: #F5FBE6; /* Halka Creamy Green */
   --chrome-teal: #1C404A;
-  --squircle: 28px;
-  --squircle-sm: 16px;
+  --squircle: 22px;
+  --squircle-sm: 12px;
+  --r-btn: 12px;
+  --r-input: 12px;
+  --r-card: 18px;
+  --r-modal: 22px;
+  --r-menu: 14px;
 
   /* 2. Dark Primary Colors */
   --primary-dark: #233D4D; /* Dark Blue-Green (Text & Sidebar) */
@@ -49,12 +54,14 @@ html {
   height: 100%;
   margin: 0;
   padding: 0;
+  font-size: 15px;
 }
 
 body {
   background-color: var(--bg-main);
   color: var(--text-primary);
   font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  font-size: 0.9rem;
   min-height: 100vh;
   margin: 0;
   padding: 0;
@@ -132,7 +139,7 @@ input[type=number] {
 .card-custom {
   background: white;
   border: none;
-  border-radius: 12px;
+  border-radius: var(--r-card);
   box-shadow: 0 4px 15px rgba(0,0,0,0.05);
   transition: transform 0.2s;
 }
@@ -398,10 +405,10 @@ input[type=number] {
 /* ── Nav item ── */
 .sl-item {
   display: flex; align-items: center;
-  width: 100%; height: 42px;
+  width: 100%; height: 38px;
   border-radius: 9px; border: none;
   background: transparent; color: rgba(240,247,236,0.78);
-  cursor: pointer; font-size: 0.855rem; font-weight: 500;
+  cursor: pointer; font-size: 0.8rem; font-weight: 500;
   transition: background 0.12s, color 0.12s;
   position: relative; white-space: nowrap; overflow: hidden;
   text-align: left; text-decoration: none;
@@ -451,8 +458,8 @@ input[type=number] {
 .sl-sub li { margin: 1px 0; }
 .sl-sub-item {
   display: flex; align-items: center; gap: 9px;
-  padding: 7px 10px; border-radius: 8px;
-  color: rgba(240,247,236,0.45); font-size: 0.81rem; font-weight: 400;
+  padding: 6px 10px; border-radius: 8px;
+  color: rgba(240,247,236,0.45); font-size: 0.76rem; font-weight: 400;
   cursor: pointer; transition: background 0.1s, color 0.1s;
   white-space: nowrap; text-decoration: none;
 }
@@ -620,9 +627,9 @@ input[type=number] {
     justify-content: space-between;
     gap: 20px;
     width: 100%;
-    height: 58px;
+    height: 52px;
     flex-shrink: 0;
-    padding: 0 16px 0 14px;
+    padding: 0 14px 0 12px;
     background: var(--chrome-teal);
     color: #f4f7f2;
     position: relative;
@@ -714,64 +721,97 @@ input[type=number] {
     height: 40px !important;
     min-width: 40px !important;
   }
-  .sl-desk-profile {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 4px 10px 4px 4px;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.07);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    max-width: 220px;
-  }
   .sl-desk-avatar {
     width: 32px;
     height: 32px;
     min-width: 32px;
     background: linear-gradient(135deg, #2a5d68, #16343c);
   }
-  .sl-desk-profile-text {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
+  .sl-account {
+    position: relative;
   }
-  .sl-desk-profile-name {
-    font-size: 0.8rem;
-    font-weight: 600;
-    color: #f4f7f2;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    line-height: 1.2;
-  }
-  .sl-desk-profile-role {
-    font-size: 0.65rem;
-    font-weight: 500;
-    color: var(--accent-orange);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    line-height: 1.2;
-  }
-  .sl-desk-logout {
+  .sl-account-btn {
     width: 40px;
     height: 40px;
+    padding: 0;
     border-radius: 12px;
     border: 1px solid rgba(255, 255, 255, 0.12);
-    background: rgba(255, 255, 255, 0.07);
-    color: rgba(244, 247, 242, 0.72);
+    background: rgba(255, 255, 255, 0.08);
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    font-size: 1rem;
-    transition: background 0.15s, color 0.15s, border-color 0.15s;
   }
-  .sl-desk-logout:hover {
-    background: rgba(239, 68, 68, 0.18);
-    border-color: rgba(239, 68, 68, 0.4);
-    color: #fecaca;
+  .sl-account-btn:hover,
+  .sl-account:hover .sl-account-btn {
+    background: rgba(255, 255, 255, 0.14);
+  }
+  .sl-account-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    width: 220px;
+    padding: 8px;
+    border-radius: 14px;
+    background: #fff;
+    border: 1px solid rgba(28, 64, 74, 0.1);
+    box-shadow: 0 14px 32px rgba(15, 28, 38, 0.18);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(4px);
+    transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s;
+    z-index: 80;
+  }
+  .sl-account-menu::before {
+    content: '';
+    position: absolute;
+    top: -10px;
+    right: 0;
+    left: 0;
+    height: 10px;
+  }
+  .sl-account:hover .sl-account-menu,
+  .sl-account:focus-within .sl-account-menu {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: none;
+  }
+  .sl-account-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px 10px;
+  }
+  .sl-account-name {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #1c404a;
+    line-height: 1.25;
+  }
+  .sl-account-role {
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--accent-orange);
+  }
+  .sl-account-logout {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: #b91c1c;
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 8px 10px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .sl-account-logout:hover {
+    background: #fef2f2;
   }
 
   .gs-desktop {
@@ -786,7 +826,7 @@ input[type=number] {
     min-height: 0;
     max-height: none;
     height: auto;
-    padding: 22px 26px;
+    padding: 18px 20px;
     overflow-y: auto;
     overscroll-behavior: contain;
     background: var(--bg-main);
@@ -834,11 +874,12 @@ input[type=number] {
   .dash-shell {
     min-height: 0;
     background: transparent;
-    padding-bottom: 20px;
-    margin: -22px -26px 0;
+    padding-bottom: 8px;
+    margin: 0;
   }
-  .dash-hero {
-    border-radius: 26px 26px 20px 20px !important;
+  .dash-content {
+    padding: 0;
+    margin-top: 0;
   }
 
   .sl-main .notif-bell-root {
@@ -846,9 +887,11 @@ input[type=number] {
   }
 
   .Toastify__toast-container--top-right {
-    top: 64px !important;
+    top: 58px !important;
     right: 22px !important;
   }
+  .table { font-size: 0.82rem; }
+  .btn { font-size: 0.82rem; }
 }
 
 /* ── Mobile top & bottom bars + module sheet (hidden on desktop) ── */
@@ -1551,10 +1594,7 @@ html, body { overflow-x: hidden; }
   }
 }
 @media (min-width: 992px) and (max-width: 1180px) {
-  .sl-main { padding: 18px 20px; }
-  .dash-shell { margin: -18px -20px 0; }
-  .sl-desk-profile-text { display: none; }
-  .sl-desk-profile { padding: 4px; max-width: none; }
+  .sl-main { padding: 16px 18px; }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -2359,6 +2399,136 @@ html, body { overflow-x: hidden; }
     background: transparent;
     border: none;
     padding: 0;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   GLOBAL SQUIRCLE SHAPE + ALIGNMENT (cards, buttons, inputs, menus)
+   Print, ID cards, and thermal receipts are left untouched.
+   ═══════════════════════════════════════════════════════════════════════ */
+.card,
+.card-custom,
+.card-modern,
+.stat-card,
+.panel,
+.dash-stat-card,
+.dash-panel-card-animated,
+.collect-filter-card {
+  border-radius: var(--r-card) !important;
+}
+.card-header {
+  border-top-left-radius: var(--r-card) !important;
+  border-top-right-radius: var(--r-card) !important;
+}
+.card-footer {
+  border-bottom-left-radius: var(--r-card) !important;
+  border-bottom-right-radius: var(--r-card) !important;
+}
+
+.btn:not(.rounded-circle):not(.rounded-pill):not(.btn-close):not(.page-link),
+.btn-primary-custom,
+.btn-secondary-custom,
+.btn-modern,
+.btn-modern-primary,
+.btn-modern-orange,
+.quick-actions-btn {
+  border-radius: var(--r-btn) !important;
+}
+
+.form-control,
+.form-select,
+.form-control-sm,
+.form-select-sm,
+.collect-filter-control,
+.collect-search-group {
+  border-radius: var(--r-input) !important;
+}
+
+.input-group > :not(:first-child):not(.dropdown-menu):not(.valid-tooltip):not(.valid-feedback):not(.invalid-tooltip):not(.invalid-feedback) {
+  border-top-left-radius: 0 !important;
+  border-bottom-left-radius: 0 !important;
+}
+.input-group > :not(:last-child):not(.dropdown-toggle):not(.dropdown-menu):not(.form-floating) {
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+.btn-group > .btn:not(:first-child) {
+  border-top-left-radius: 0 !important;
+  border-bottom-left-radius: 0 !important;
+}
+.btn-group > .btn:not(:last-child) {
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+
+.dropdown-menu,
+.gs-panel,
+.sl-account-menu,
+.notif-dropdown-panel {
+  border-radius: var(--r-menu) !important;
+}
+.dropdown-item {
+  border-radius: 10px !important;
+}
+
+.modal-content,
+.modal-content-custom {
+  border-radius: var(--r-modal) !important;
+  overflow: hidden;
+}
+
+.alert {
+  border-radius: var(--r-input) !important;
+}
+
+.list-group {
+  border-radius: var(--r-card);
+  overflow: hidden;
+}
+.list-group-item:first-child {
+  border-top-left-radius: var(--r-card) !important;
+  border-top-right-radius: var(--r-card) !important;
+}
+.list-group-item:last-child {
+  border-bottom-left-radius: var(--r-card) !important;
+  border-bottom-right-radius: var(--r-card) !important;
+}
+
+.pagination .page-link {
+  border-radius: 8px !important;
+}
+
+.dash-stat-grid {
+  align-items: stretch;
+}
+.dash-stat-grid > * {
+  min-width: 0;
+  height: 100%;
+}
+
+.row > [class*="col"] > .card,
+.row > [class*="col-"] > .card {
+  height: 100%;
+}
+
+@supports (corner-shape: squircle) {
+  .card,
+  .card-custom,
+  .dash-stat-card,
+  .dash-panel-card-animated,
+  .btn:not(.rounded-circle):not(.rounded-pill):not(.btn-close),
+  .form-control,
+  .form-select,
+  .modal-content,
+  .sl-main {
+    corner-shape: squircle;
+  }
+}
+
+@media print {
+  .card, .card-custom, .btn, .form-control, .modal-content {
+    border-radius: 0 !important;
+    corner-shape: initial;
   }
 }
 

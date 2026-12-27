@@ -1105,17 +1105,22 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
             <NotificationBell />
           </div>
           {user && (
-            <div className="sl-desk-profile">
-              <span className="sl-avatar sl-desk-avatar">{getInitials(user.full_name || 'U')}</span>
-              <span className="sl-desk-profile-text">
-                <span className="sl-desk-profile-name">{user.full_name}</span>
-                <span className="sl-desk-profile-role">{user.role_name}</span>
-              </span>
+            <div className="sl-account">
+              <button type="button" className="sl-account-btn" aria-haspopup="true" aria-label="Account menu">
+                <span className="sl-avatar sl-desk-avatar">{getInitials(user.full_name || 'U')}</span>
+              </button>
+              <div className="sl-account-menu">
+                <div className="sl-account-meta">
+                  <span className="sl-account-name">{user.full_name}</span>
+                  <span className="sl-account-role">{user.role_name}</span>
+                </div>
+                <button type="button" onClick={logout} className="sl-account-logout">
+                  <i className="bi bi-box-arrow-right" />
+                  Sign out
+                </button>
+              </div>
             </div>
           )}
-          <button type="button" onClick={logout} className="sl-desk-logout" title="Sign Out" aria-label="Sign Out">
-            <i className="bi bi-box-arrow-right" />
-          </button>
         </div>
       </header>
       <div className="sl-body">
