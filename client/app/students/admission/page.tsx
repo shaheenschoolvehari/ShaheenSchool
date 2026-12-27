@@ -72,6 +72,7 @@ export default function NewAdmission() {
         monthly_fee: '',
         family_fee: '',
         admission_fee: '',
+        annual_fee: '',
         other_charges: '',
         opening_balance: ''
     });
@@ -428,6 +429,7 @@ export default function NewAdmission() {
                     monthly_fee: '',
                     family_fee: '',
                     admission_fee: '',
+                    annual_fee: '',
                     other_charges: '',
                     opening_balance: ''
                 });
@@ -1141,7 +1143,7 @@ export default function NewAdmission() {
                                                     This amount will be charged for the entire family every month.
                                                 </small>
                                             </div>
-                                            <div className="col-md-6">
+                                            <div className="col-md-4">
                                                 <label className="form-label fw-bold">Admission Fee (One Time)</label>
                                                 <div className="input-group">
                                                     <span className="input-group-text">Rs.</span>
@@ -1149,7 +1151,16 @@ export default function NewAdmission() {
                                                         value={form.admission_fee} onChange={e => handleNumberChange("admission_fee", e.target.value)} />
                                                 </div>
                                             </div>
-                                            <div className="col-md-6">
+                                            <div className="col-md-4">
+                                                <label className="form-label fw-bold">Annual Fee / Fund</label>
+                                                <div className="input-group">
+                                                    <span className="input-group-text">Rs.</span>
+                                                    <input type="text" className="form-control" placeholder="0.00"
+                                                        value={form.annual_fee} onChange={e => handleNumberChange("annual_fee", e.target.value)} />
+                                                </div>
+                                                <small className="text-muted" style={{ fontSize: '0.72rem' }}>Collect in Admission Fee or auto-carried to next monthly slip.</small>
+                                            </div>
+                                            <div className="col-md-4">
                                                 <label className="form-label fw-bold">Other Charges</label>
                                                 <div className="input-group">
                                                     <span className="input-group-text">Rs.</span>
@@ -1174,7 +1185,7 @@ export default function NewAdmission() {
                                                         value={form.monthly_fee} onChange={e => handleNumberChange("monthly_fee", e.target.value)} />
                                                 </div>
                                             </div>
-                                            <div className="col-md-6">
+                                            <div className="col-md-4">
                                                 <label className="form-label fw-bold">Admission Fee (One Time)</label>
                                                 <div className="input-group">
                                                     <span className="input-group-text">Rs.</span>
@@ -1182,7 +1193,16 @@ export default function NewAdmission() {
                                                         value={form.admission_fee} onChange={e => handleNumberChange("admission_fee", e.target.value)} />
                                                 </div>
                                             </div>
-                                            <div className="col-md-6">
+                                            <div className="col-md-4">
+                                                <label className="form-label fw-bold">Annual Fee / Fund</label>
+                                                <div className="input-group">
+                                                    <span className="input-group-text">Rs.</span>
+                                                    <input type="text" className="form-control" placeholder="0.00"
+                                                        value={form.annual_fee} onChange={e => handleNumberChange("annual_fee", e.target.value)} />
+                                                </div>
+                                                <small className="text-muted" style={{ fontSize: '0.72rem' }}>Collect in Admission Fee or auto-carried to next monthly slip.</small>
+                                            </div>
+                                            <div className="col-md-4">
                                                 <label className="form-label fw-bold">Other Charges</label>
                                                 <div className="input-group">
                                                     <span className="input-group-text">Rs.</span>

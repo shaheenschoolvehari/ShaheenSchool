@@ -65,6 +65,7 @@ export default function EditStudent({ params }: { params: { id: string } }) {
         monthly_fee: '',
         family_fee: '',
         admission_fee: '',
+        annual_fee: '',
         other_charges: '',
         opening_balance: ''
     });
@@ -108,6 +109,7 @@ export default function EditStudent({ params }: { params: { id: string } }) {
                     // If class/section IDs are present
                     class_id: data.class_id || '',
                     section_id: data.section_id || '',
+                    annual_fee: data.annual_fee && parseFloat(data.annual_fee) > 0 ? String(parseFloat(data.annual_fee)) : '',
                     opening_balance: opbVal > 0 ? opbVal.toString() : '',
                 });
 
@@ -630,8 +632,8 @@ export default function EditStudent({ params }: { params: { id: string } }) {
                                                     This amount applies to the whole family every month.
                                                 </small>
                                             </div>
-                                            <div className="col-md-6">
-                                                <label className="form-label fw-bold">Admission Fee (Paid)</label>
+                                            <div className="col-md-4">
+                                                <label className="form-label fw-bold">Admission Fee</label>
                                                 <div className="input-group">
                                                     <span className="input-group-text">Rs.</span>
                                                     <input type="number" className="form-control" placeholder="0.00"
@@ -639,7 +641,16 @@ export default function EditStudent({ params }: { params: { id: string } }) {
                                                         value={form.admission_fee} onChange={e => setForm({ ...form, admission_fee: e.target.value })} />
                                                 </div>
                                             </div>
-                                            <div className="col-md-6">
+                                            <div className="col-md-4">
+                                                <label className="form-label fw-bold">Annual Fee / Fund</label>
+                                                <div className="input-group">
+                                                    <span className="input-group-text">Rs.</span>
+                                                    <input type="number" className="form-control" placeholder="0.00"
+                                                        onKeyDown={e => ['e', 'E', '+', '-'].includes(e.key) && e.preventDefault()}
+                                                        value={form.annual_fee} onChange={e => setForm({ ...form, annual_fee: e.target.value })} />
+                                                </div>
+                                            </div>
+                                            <div className="col-md-4">
                                                 <label className="form-label fw-bold">Other Charges</label>
                                                 <div className="input-group">
                                                     <span className="input-group-text">Rs.</span>
@@ -662,8 +673,8 @@ export default function EditStudent({ params }: { params: { id: string } }) {
                                                     value={form.monthly_fee} onChange={e => setForm({ ...form, monthly_fee: e.target.value })} />
                                             </div>
                                         </div>
-                                        <div className="col-md-6">
-                                            <label className="form-label fw-bold">Admission Fee (Paid)</label>
+                                        <div className="col-md-4">
+                                            <label className="form-label fw-bold">Admission Fee</label>
                                             <div className="input-group">
                                                 <span className="input-group-text">Rs.</span>
                                                 <input type="number" className="form-control" placeholder="0.00"
@@ -671,7 +682,16 @@ export default function EditStudent({ params }: { params: { id: string } }) {
                                                     value={form.admission_fee} onChange={e => setForm({ ...form, admission_fee: e.target.value })} />
                                             </div>
                                         </div>
-                                        <div className="col-md-6">
+                                        <div className="col-md-4">
+                                            <label className="form-label fw-bold">Annual Fee / Fund</label>
+                                            <div className="input-group">
+                                                <span className="input-group-text">Rs.</span>
+                                                <input type="number" className="form-control" placeholder="0.00"
+                                                    onKeyDown={e => ['e', 'E', '+', '-'].includes(e.key) && e.preventDefault()}
+                                                    value={form.annual_fee} onChange={e => setForm({ ...form, annual_fee: e.target.value })} />
+                                            </div>
+                                        </div>
+                                        <div className="col-md-4">
                                             <label className="form-label fw-bold">Other Charges</label>
                                             <div className="input-group">
                                                 <span className="input-group-text">Rs.</span>

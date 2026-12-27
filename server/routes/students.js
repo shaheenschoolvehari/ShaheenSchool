@@ -1122,7 +1122,7 @@ router.post('/', upload.fields([{ name: 'image', maxCount: 1 }, { name: 'documen
             // Guardian
             is_orphan, guardian_name, guardian_relation, guardian_phone, guardian_cnic, guardian_address,
             // Fees
-            monthly_fee, admission_fee, other_charges,
+            monthly_fee, admission_fee, annual_fee, other_charges,
             // Family fee (applies to the whole family unit)
             family_fee,
             // Opening Balance (previous dues before software was installed)
@@ -1313,7 +1313,7 @@ router.post('/', upload.fields([{ name: 'image', maxCount: 1 }, { name: 'documen
                 father_name, father_phone, father_cnic, father_occupation,
                 mother_name, mother_phone, mother_cnic, mother_occupation,
                 is_orphan, guardian_name, guardian_relation, guardian_phone, guardian_cnic, guardian_address,
-                monthly_fee, admission_fee, other_charges,
+                monthly_fee, admission_fee, annual_fee, other_charges,
                 image_url, documents, user_id,
                 family_id, sibling_relation
             ) VALUES (
@@ -1324,9 +1324,9 @@ router.post('/', upload.fields([{ name: 'image', maxCount: 1 }, { name: 'documen
                 $21::varchar, $22::varchar, $23::varchar, $24::varchar,
                 $25::varchar, $26::varchar, $27::varchar, $28::varchar,
                 $29::boolean, $30::varchar, $31::varchar, $32::varchar, $33::varchar, $34::varchar,
-                $35::numeric, $36::numeric, $37::numeric,
-                $38::varchar, $39::text, $40::int,
-                $41::varchar, $42::varchar
+                $35::numeric, $36::numeric, $37::numeric, $38::numeric,
+                $39::varchar, $40::text, $41::int,
+                $42::varchar, $43::varchar
             )
             RETURNING *`,
             [
@@ -1366,6 +1366,7 @@ router.post('/', upload.fields([{ name: 'image', maxCount: 1 }, { name: 'documen
                 guardian_address && String(guardian_address).trim() !== '' ? String(guardian_address).trim() : null,
                 (parseFloat(monthly_fee) > 0 ? parseFloat(monthly_fee) : (familyFeeVal > 0 ? familyFeeVal : 0)),
                 parseFloat(admission_fee) || 0,
+                parseFloat(annual_fee) || 0,
                 parseFloat(other_charges) || 0,
                 image_url,
                 JSON.stringify(documents),
@@ -1410,28 +1411,39 @@ router.post('/', upload.fields([{ name: 'image', maxCount: 1 }, { name: 'documen
         }
 
         // -------------------------------------------------------
-        // AUTO-CREATE ADMISSION FEE LEDGER
-        // If admission_fee > 0, create a ledger entry for this
-        // student that will track outstanding balance until paid
+        // AUTO-CREATE ADMISSION & ANNUAL FEE LEDGER
+        // If admission_fee > 0 OR annual_fee > 0, create/update a ledger entry
+        // tracking Admission Fee & Annual Fee until collected or moved to monthly slip.
         // -------------------------------------------------------
         const admFeeVal = parseFloat(admission_fee) || 0;
-        if (admFeeVal > 0) {
+        const annFeeVal = parseFloat(annual_fee) || 0;
+        if (admFeeVal > 0 || annFeeVal > 0) {
             const activeYearRes = await client.query("SELECT id FROM academic_years WHERE is_active = TRUE ORDER BY id DESC LIMIT 1");
             const activeYearId = activeYearRes.rows[0]?.id || null;
+            const initialAdmStatus = admFeeVal > 0 ? 'unpaid' : 'paid';
+            const initialAnnStatus = annFeeVal > 0 ? 'unpaid' : 'paid';
 
             await client.query(`
                 INSERT INTO admission_fee_ledger
-                    (student_id, total_amount, paid_amount, status, admission_date, notes, academic_year_id)
-                VALUES ($1::int, $2::numeric, 0, 'unpaid', $3::date, 'Auto-created on admission', $4::int)
+                    (student_id, total_amount, paid_amount, status, annual_total, annual_paid, annual_discount, annual_status, admission_date, notes, academic_year_id)
+                VALUES ($1::int, $2::numeric, 0, $3::varchar, $4::numeric, 0, 0, $5::varchar, $6::date, 'Auto-created on admission', $7::int)
                 ON CONFLICT (student_id) DO UPDATE
                     SET total_amount = EXCLUDED.total_amount,
                         status = CASE
+                            WHEN EXCLUDED.total_amount <= 0 THEN 'paid'
                             WHEN (admission_fee_ledger.paid_amount + COALESCE(admission_fee_ledger.discount_amount, 0)) >= EXCLUDED.total_amount THEN 'paid'
                             WHEN (admission_fee_ledger.paid_amount + COALESCE(admission_fee_ledger.discount_amount, 0)) > 0 THEN 'partial'
                             ELSE 'unpaid'
                         END,
+                        annual_total = EXCLUDED.annual_total,
+                        annual_status = CASE
+                            WHEN EXCLUDED.annual_total <= 0 THEN 'paid'
+                            WHEN (COALESCE(admission_fee_ledger.annual_paid, 0) + COALESCE(admission_fee_ledger.annual_discount, 0)) >= EXCLUDED.annual_total THEN 'paid'
+                            WHEN (COALESCE(admission_fee_ledger.annual_paid, 0) + COALESCE(admission_fee_ledger.annual_discount, 0)) > 0 THEN 'partial'
+                            ELSE 'unpaid'
+                        END,
                         academic_year_id = COALESCE(admission_fee_ledger.academic_year_id, EXCLUDED.academic_year_id)
-            `, [new_student_id, admFeeVal, admission_date || new Date(), activeYearId]);
+            `, [new_student_id, admFeeVal, initialAdmStatus, annFeeVal, initialAnnStatus, admission_date || new Date(), activeYearId]);
         }
 
         await client.query('COMMIT');
@@ -1907,7 +1919,7 @@ router.put('/:id', upload.fields([{ name: 'image', maxCount: 1 }, { name: 'docum
             father_name, father_phone, father_cnic, father_occupation,
             mother_name, mother_phone, mother_cnic, mother_occupation,
             is_orphan, guardian_name, guardian_relation, guardian_phone, guardian_cnic, guardian_address,
-            monthly_fee, admission_fee, other_charges,
+            monthly_fee, admission_fee, annual_fee, other_charges,
             family_fee, opening_balance
         } = req.body;
 
@@ -1953,9 +1965,9 @@ router.put('/:id', upload.fields([{ name: 'image', maxCount: 1 }, { name: 'docum
             father_name=$20::varchar, father_phone=$21::varchar, father_cnic=$22::varchar, father_occupation=$23::varchar,
             mother_name=$24::varchar, mother_phone=$25::varchar, mother_cnic=$26::varchar, mother_occupation=$27::varchar,
             is_orphan=$28::boolean, guardian_name=$29::varchar, guardian_relation=$30::varchar, guardian_phone=$31::varchar, guardian_cnic=$32::varchar, guardian_address=$33::varchar,
-            monthly_fee=$34::numeric, admission_fee=$35::numeric, other_charges=$36::numeric,
-            image_url=$37::varchar, documents=$38::text
-            WHERE student_id=$39::int RETURNING user_id, family_id`;
+            monthly_fee=$34::numeric, admission_fee=$35::numeric, annual_fee=$36::numeric, other_charges=$37::numeric,
+            image_url=$38::varchar, documents=$39::text
+            WHERE student_id=$40::int RETURNING user_id, family_id`;
 
         const vals = [
             roll_no && String(roll_no).trim() !== '' ? String(roll_no).trim() : null,
@@ -1995,6 +2007,7 @@ router.put('/:id', upload.fields([{ name: 'image', maxCount: 1 }, { name: 'docum
                 ? parseFloat(monthly_fee) 
                 : ((!isNaN(parseFloat(family_fee)) && parseFloat(family_fee) > 0) ? parseFloat(family_fee) : 0)),
             !isNaN(parseFloat(admission_fee)) ? parseFloat(admission_fee) : 0,
+            !isNaN(parseFloat(annual_fee)) ? parseFloat(annual_fee) : 0,
             !isNaN(parseFloat(other_charges)) ? parseFloat(other_charges) : 0,
             image_url || null,
             JSON.stringify(documents),
@@ -2252,31 +2265,45 @@ router.put('/:id', upload.fields([{ name: 'image', maxCount: 1 }, { name: 'docum
             );
         }
 
-        // Create or Update Admission Fee Ledger on Edit
+        // Create or Update Admission & Annual Fee Ledger on Edit
         const admFeeVal = parseFloat(admission_fee) || 0;
+        const annFeeVal = parseFloat(annual_fee) || 0;
         const validAdmDate = (admission_date && String(admission_date).trim() !== '') ? String(admission_date).trim() : new Date();
-        if (admFeeVal > 0) {
+        if (admFeeVal > 0 || annFeeVal > 0) {
             const activeYearRes = await client.query("SELECT id FROM academic_years WHERE is_active = TRUE ORDER BY id DESC LIMIT 1");
             const activeYearId = activeYearRes.rows[0]?.id || null;
+            const initialAdmStatus = admFeeVal > 0 ? 'unpaid' : 'paid';
+            const initialAnnStatus = annFeeVal > 0 ? 'unpaid' : 'paid';
 
             await client.query(`
                 INSERT INTO admission_fee_ledger 
-                    (student_id, total_amount, paid_amount, status, admission_date, notes, academic_year_id)
-                VALUES ($1::int, $2::numeric, 0, 'unpaid', $3::date, 'Auto-created/Updated via student edit', $4::int)
+                    (student_id, total_amount, paid_amount, status, annual_total, annual_paid, annual_discount, annual_status, admission_date, notes, academic_year_id)
+                VALUES ($1::int, $2::numeric, 0, $3::varchar, $4::numeric, 0, 0, $5::varchar, $6::date, 'Auto-created/Updated via student edit', $7::int)
                 ON CONFLICT (student_id) DO UPDATE 
                     SET total_amount = EXCLUDED.total_amount,
                         status = CASE 
+                            WHEN EXCLUDED.total_amount <= 0 THEN 'paid'
                             WHEN (admission_fee_ledger.paid_amount + COALESCE(admission_fee_ledger.discount_amount, 0)) >= EXCLUDED.total_amount THEN 'paid'
                             WHEN (admission_fee_ledger.paid_amount + COALESCE(admission_fee_ledger.discount_amount, 0)) > 0 THEN 'partial'
                             ELSE 'unpaid'
                         END,
+                        annual_total = EXCLUDED.annual_total,
+                        annual_status = CASE
+                            WHEN EXCLUDED.annual_total <= 0 THEN 'paid'
+                            WHEN (COALESCE(admission_fee_ledger.annual_paid, 0) + COALESCE(admission_fee_ledger.annual_discount, 0)) >= EXCLUDED.annual_total THEN 'paid'
+                            WHEN (COALESCE(admission_fee_ledger.annual_paid, 0) + COALESCE(admission_fee_ledger.annual_discount, 0)) > 0 THEN 'partial'
+                            ELSE 'unpaid'
+                        END,
                         academic_year_id = COALESCE(admission_fee_ledger.academic_year_id, EXCLUDED.academic_year_id)
-            `, [id, admFeeVal, validAdmDate, activeYearId]);
+            `, [id, admFeeVal, initialAdmStatus, annFeeVal, initialAnnStatus, validAdmDate, activeYearId]);
         } else {
             await client.query(`
                 UPDATE admission_fee_ledger
-                SET total_amount = 0, status = 'paid'
-                WHERE student_id = $1::int AND paid_amount = 0
+                SET total_amount = CASE WHEN paid_amount = 0 THEN 0 ELSE total_amount END,
+                    status = CASE WHEN paid_amount = 0 THEN 'paid' ELSE status END,
+                    annual_total = CASE WHEN COALESCE(annual_paid, 0) = 0 THEN 0 ELSE annual_total END,
+                    annual_status = CASE WHEN COALESCE(annual_paid, 0) = 0 THEN 'paid' ELSE annual_status END
+                WHERE student_id = $1::int
             `, [id]);
         }
 
