@@ -674,7 +674,7 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
         className={`sl-sidebar ${expanded ? 'sl-open' : 'sl-closed'} ${isMobile ? 'sl-mobile' : 'sl-desktop'}`}
       >
 
-        {/* Header */}
+        {/* Header — mobile drawer only; desktop brand lives in sl-desk-bar */}
         <div className="sl-header">
           <div className="sl-brand">
             {schoolSettings.logo_url ? (
@@ -691,7 +691,15 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
               <span className="sl-brand-sub">{schoolSettings.tagline || 'School Management'}</span>
             </div>
           </div>
-          {!isMobile && (
+          {isMobile && (
+            <button type="button" onClick={() => setOpen(false)} className="sl-toggle" title="Close Menu">
+              <i className="bi bi-x-lg" />
+            </button>
+          )}
+        </div>
+
+        {!isMobile && (
+          <div className="sl-pin-row">
             <button
               type="button"
               onClick={togglePin}
@@ -701,15 +709,10 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
             >
               <i className={`bi ${isPinned ? 'bi-pin-angle-fill' : 'bi-pin-angle'}`} />
             </button>
-          )}
-          {isMobile && (
-            <button type="button" onClick={() => setOpen(false)} className="sl-toggle" title="Close Menu">
-              <i className="bi bi-x-lg" />
-            </button>
-          )}
-        </div>
+          </div>
+        )}
 
-        <div className="sl-sep" />
+        <div className="sl-sep sl-sep-header" />
 
         {/* Nav */}
         <nav className="sl-nav">
@@ -756,9 +759,9 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
           })}
         </nav>
 
-        <div className="sl-sep" />
+        <div className="sl-sep sl-sep-user" />
 
-        {/* User zone */}
+        {/* User zone — mobile drawer only; desktop profile lives in sl-desk-bar */}
         {user && (
           <div className="sl-user">
             <div className="sl-avatar">{getInitials(user.full_name || 'U')}</div>
@@ -1074,26 +1077,51 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
       <AuthRedirect />
       <GlobalNotificationRunner user={user} />
       <AnnouncementPopup />
-      <SidebarInner
-        user={user}
-        isLoggedIn={isLoggedIn}
-        logout={logout}
-        hasPermission={hasPermission}
-        schoolSettings={schoolSettings}
-      />
-      <div className="sl-workspace">
-        <header className="sl-desk-bar">
-          <div className="sl-desk-bar-title">
+      <header className="sl-desk-bar">
+        <Link href="/" className="sl-desk-brand">
+          {schoolSettings.logo_url ? (
+            <span className="sl-desk-logo">
+              <img src={schoolSettings.logo_url} alt="" />
+            </span>
+          ) : (
+            <span className="sl-desk-logo sl-desk-logo-fallback">🏫</span>
+          )}
+          <span className="sl-desk-bar-title">
             <span className="sl-desk-bar-name">{schoolSettings.school_name}</span>
             {schoolSettings.tagline ? (
               <span className="sl-desk-bar-tag">{schoolSettings.tagline}</span>
             ) : null}
-          </div>
+          </span>
+        </Link>
+        <div className="sl-desk-right">
           <div className="sl-desk-bar-actions">
             <NotificationBell />
           </div>
-        </header>
-        <main className="sl-main">{children}</main>
+          {user && (
+            <div className="sl-desk-profile">
+              <span className="sl-avatar sl-desk-avatar">{getInitials(user.full_name || 'U')}</span>
+              <span className="sl-desk-profile-text">
+                <span className="sl-desk-profile-name">{user.full_name}</span>
+                <span className="sl-desk-profile-role">{user.role_name}</span>
+              </span>
+            </div>
+          )}
+          <button type="button" onClick={logout} className="sl-desk-logout" title="Sign Out" aria-label="Sign Out">
+            <i className="bi bi-box-arrow-right" />
+          </button>
+        </div>
+      </header>
+      <div className="sl-body">
+        <SidebarInner
+          user={user}
+          isLoggedIn={isLoggedIn}
+          logout={logout}
+          hasPermission={hasPermission}
+          schoolSettings={schoolSettings}
+        />
+        <div className="sl-workspace">
+          <main className="sl-main">{children}</main>
+        </div>
       </div>
       <ToastContainer position="top-right" autoClose={3000} hideProgressBar={false} newestOnTop={false} closeOnClick pauseOnFocusLoss draggable pauseOnHover theme="light" />
     </div>
