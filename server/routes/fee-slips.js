@@ -518,6 +518,54 @@ router.post('/generate', async (req, res) => {
             return matched;
         };
 
+        // Preload pending unbilled Admission Annual Fee entries (one-time per admission until billed onto a slip)
+        const annHeadRes = await client.query(
+            `SELECT head_id, head_name FROM fee_heads WHERE LOWER(head_name) LIKE '%annual%' AND is_active = TRUE ORDER BY head_id ASC LIMIT 1`
+        );
+        const annualHead = annHeadRes.rows[0] || { head_id: null, head_name: 'Annual Fund' };
+        let pendingAnnualLedgers = [];
+        if (uniqueFamilyIds.length > 0 || allTargetStudentIds.length > 0) {
+            const annRes = await client.query(
+                `SELECT afl.ledger_id, afl.student_id, s.family_id,
+                        TRIM(CONCAT(s.first_name, ' ', COALESCE(s.last_name, ''))) AS student_name,
+                        GREATEST(0, COALESCE(afl.annual_total, 0) - COALESCE(afl.annual_paid, 0) - COALESCE(afl.annual_discount, 0)) AS annual_remaining
+                 FROM admission_fee_ledger afl
+                 JOIN students s ON s.student_id = afl.student_id
+                 WHERE afl.annual_billed_slip_id IS NULL
+                   AND COALESCE(afl.annual_status, 'paid') IN ('unpaid', 'partial')
+                   AND GREATEST(0, COALESCE(afl.annual_total, 0) - COALESCE(afl.annual_paid, 0) - COALESCE(afl.annual_discount, 0)) > 0
+                   AND LOWER(COALESCE(s.status, 'Active')) = 'active'
+                   AND (
+                       (s.family_id IS NOT NULL AND s.family_id = ANY($1::varchar[]))
+                       OR s.student_id = ANY($2::int[])
+                   )
+                   AND (afl.academic_year_id IS NULL OR $3::int IS NULL OR afl.academic_year_id = $3)
+                 ORDER BY afl.ledger_id ASC
+                 FOR UPDATE OF afl`,
+                [uniqueFamilyIds, allTargetStudentIds, targetYearId]
+            );
+            pendingAnnualLedgers = annRes.rows;
+        }
+        const consumedAnnualIds = new Set();
+        const consumeMatchingAnnualFees = (fid, stuIds) => {
+            const idSet = new Set(
+                (Array.isArray(stuIds) ? stuIds : [stuIds])
+                    .map(v => parseInt(v, 10))
+                    .filter(n => !isNaN(n))
+            );
+            const matched = [];
+            for (const row of pendingAnnualLedgers) {
+                if (consumedAnnualIds.has(row.ledger_id)) continue;
+                const matchFam = Boolean(fid && row.family_id && row.family_id === fid);
+                const matchStu = Boolean(row.student_id && idSet.has(parseInt(row.student_id, 10)));
+                if (matchFam || matchStu) {
+                    consumedAnnualIds.add(row.ledger_id);
+                    matched.push(row);
+                }
+            }
+            return matched;
+        };
+
         // ─── Helper: build line items from plan heads (skips prev_balance handled separately) ─
         const buildLineItems = (personalFee = 0, multiplier = 1, isTrusted = false) => {
             const slipDueDate = due_date ? new Date(due_date) : null;
@@ -686,6 +734,18 @@ router.post('/generate', async (req, res) => {
                 });
             }
 
+            // ── 2c. Add pending unbilled Annual Fee from New Admission(s) ────
+            const famMatchedAnnuals = consumeMatchingAnnualFees(fid, familyAllMemberIdsMap[fid] || members.map(m => m.student_id));
+            for (const ann of famMatchedAnnuals) {
+                lineItems.push({
+                    head_id: annualHead.head_id || null,
+                    head_name: annualHead.head_name,
+                    amount: parseFloat(ann.annual_remaining) || 0,
+                    is_carried_forward: false,
+                    note: `Annual Fee from Admission — ${ann.student_name}`
+                });
+            }
+
             // For Trusted families, tuition is 100% exempt from payable total_amount
             let totalAmount = isFamTrusted
                 ? lineItems.filter(h => !isTrustedExemptHead(h.head_name)).reduce((s, h) => s + h.amount, 0)
@@ -723,6 +783,14 @@ router.post('/generate', async (req, res) => {
                      SET status = 'applied', applied_slip_id = $1, applied_at = NOW()
                      WHERE adjustment_id = ANY($2::int[])`,
                     [famSlipId, famMatchedAdjs.map(a => a.adjustment_id)]
+                );
+            }
+            if (famMatchedAnnuals.length > 0) {
+                await client.query(
+                    `UPDATE admission_fee_ledger
+                     SET annual_billed_slip_id = $1
+                     WHERE ledger_id = ANY($2::int[])`,
+                    [famSlipId, famMatchedAnnuals.map(a => a.ledger_id)]
                 );
             }
             generatedCount++;
@@ -782,6 +850,18 @@ router.post('/generate', async (req, res) => {
                 });
             }
 
+            // ── 2c. Add pending unbilled Annual Fee from New Admission ──────
+            const soloMatchedAnnuals = consumeMatchingAnnualFees(student.family_id || null, student.student_id);
+            for (const ann of soloMatchedAnnuals) {
+                lineItems.push({
+                    head_id: annualHead.head_id || null,
+                    head_name: annualHead.head_name,
+                    amount: parseFloat(ann.annual_remaining) || 0,
+                    is_carried_forward: false,
+                    note: `Annual Fee from Admission — ${ann.student_name}`
+                });
+            }
+
             // For Trusted students, tuition is 100% exempt from payable total_amount
             let totalAmount = isSoloTrusted
                 ? lineItems.filter(h => !isTrustedExemptHead(h.head_name)).reduce((s, h) => s + h.amount, 0)
@@ -830,6 +910,14 @@ router.post('/generate', async (req, res) => {
                      SET status = 'applied', applied_slip_id = $1, applied_at = NOW()
                      WHERE adjustment_id = ANY($2::int[])`,
                     [soloSlipId, soloMatchedAdjs.map(a => a.adjustment_id)]
+                );
+            }
+            if (soloMatchedAnnuals.length > 0) {
+                await client.query(
+                    `UPDATE admission_fee_ledger
+                     SET annual_billed_slip_id = $1
+                     WHERE ledger_id = ANY($2::int[])`,
+                    [soloSlipId, soloMatchedAnnuals.map(a => a.ledger_id)]
                 );
             }
             generatedCount++;
@@ -1320,6 +1408,54 @@ router.get('/', async (req, res) => {
 // ADMISSION FEE LEDGER declared BEFORE /:id to avoid conflict
 // ============================================================
 
+// Sync annual_paid & annual_status on admission_fee_ledger when linked monthly slip is paid/reversed
+async function syncAnnualLedgerFromSlip(client, slipId) {
+    if (!slipId) return;
+    const linked = await client.query(
+        `SELECT afl.ledger_id, COALESCE(afl.annual_total, 0) AS annual_total, COALESCE(afl.annual_discount, 0) AS annual_discount
+         FROM admission_fee_ledger afl
+         WHERE afl.annual_billed_slip_id = $1
+         ORDER BY afl.ledger_id ASC
+         FOR UPDATE`,
+        [slipId]
+    );
+    if (linked.rows.length === 0) return;
+
+    const slipAnnualRes = await client.query(
+        `SELECT COALESCE(SUM(COALESCE(sli.paid_amount, 0)), 0) AS slip_annual_paid
+         FROM slip_line_items sli
+         LEFT JOIN fee_heads fh ON fh.head_id = sli.head_id
+         WHERE sli.slip_id = $1
+           AND (LOWER(COALESCE(sli.head_name, '')) LIKE '%annual%' OR LOWER(COALESCE(fh.head_name, '')) LIKE '%annual%')`,
+        [slipId]
+    );
+    let remSlipPaid = parseFloat(slipAnnualRes.rows[0]?.slip_annual_paid || 0);
+
+    for (const row of linked.rows) {
+        const directRes = await client.query(
+            `SELECT COALESCE(SUM(COALESCE(annual_amount_paid, 0)), 0) AS direct_paid
+             FROM admission_fee_payments
+             WHERE ledger_id = $1`,
+            [row.ledger_id]
+        );
+        const directPaid = parseFloat(directRes.rows[0]?.direct_paid || 0);
+        const annTotal = parseFloat(row.annual_total || 0);
+        const annDisc = parseFloat(row.annual_discount || 0);
+        const room = Math.max(0, annTotal - directPaid - annDisc);
+        const fromSlip = Math.min(room, remSlipPaid);
+        remSlipPaid = Math.max(0, parseFloat((remSlipPaid - fromSlip).toFixed(2)));
+        const newAnnPaid = parseFloat((directPaid + fromSlip).toFixed(2));
+        const newAnnStatus = annTotal <= 0
+            ? 'paid'
+            : ((newAnnPaid + annDisc) >= annTotal ? 'paid' : ((newAnnPaid + annDisc) > 0 ? 'partial' : 'unpaid'));
+
+        await client.query(
+            `UPDATE admission_fee_ledger SET annual_paid = $1, annual_status = $2 WHERE ledger_id = $3`,
+            [newAnnPaid, newAnnStatus, row.ledger_id]
+        );
+    }
+}
+
 // GET /fee-slips/admission-fees
 router.get('/admission-fees', async (req, res) => {
     try {
@@ -1330,11 +1466,15 @@ router.get('/admission-fees', async (req, res) => {
 
         let whereClause = '1=1';
         const params = [];
-        if (status && status !== 'all') { 
-            params.push(status); 
-            whereClause += ` AND afl.status = $${params.length}`; 
-        } else if (!status) { 
-            whereClause += ` AND afl.status IN ('unpaid','partial')`; 
+        if (status && status !== 'all') {
+            if (status === 'paid') {
+                whereClause += ` AND afl.status = 'paid' AND COALESCE(afl.annual_status, 'paid') = 'paid'`;
+            } else {
+                params.push(status);
+                whereClause += ` AND (afl.status = $${params.length} OR COALESCE(afl.annual_status, 'paid') = $${params.length})`;
+            }
+        } else if (!status) {
+            whereClause += ` AND (afl.status IN ('unpaid','partial') OR COALESCE(afl.annual_status, 'paid') IN ('unpaid','partial'))`;
         }
 
         if (class_id && class_id !== 'all') { 
@@ -1353,6 +1493,15 @@ router.get('/admission-fees', async (req, res) => {
         const result = await pool.query(`
             SELECT afl.ledger_id, afl.student_id, afl.total_amount, afl.paid_amount, COALESCE(afl.discount_amount, 0) AS discount_amount,
                 GREATEST(0, afl.total_amount - afl.paid_amount - COALESCE(afl.discount_amount, 0)) AS remaining_amount, afl.status, afl.admission_date,
+                COALESCE(afl.annual_total, 0) AS annual_total,
+                COALESCE(afl.annual_paid, 0) AS annual_paid,
+                COALESCE(afl.annual_discount, 0) AS annual_discount,
+                GREATEST(0, COALESCE(afl.annual_total, 0) - COALESCE(afl.annual_paid, 0) - COALESCE(afl.annual_discount, 0)) AS annual_remaining,
+                COALESCE(afl.annual_status, 'paid') AS annual_status,
+                afl.annual_billed_slip_id,
+                mfs_ann.month AS annual_slip_month,
+                mfs_ann.year AS annual_slip_year,
+                mfs_ann.status AS annual_slip_status,
                 afl.academic_year_id, ay.year_name AS academic_year_name, COALESCE(ay.is_active, TRUE) AS is_active_year,
                 s.first_name, s.last_name, s.admission_no, s.father_name, s.father_phone, s.student_mobile, s.monthly_fee, s.status AS student_status,
                 c.class_id, c.class_name, sec.section_id, sec.section_name,
@@ -1363,8 +1512,12 @@ router.get('/admission-fees', async (req, res) => {
             LEFT JOIN classes c ON s.class_id = c.class_id
             LEFT JOIN sections sec ON s.section_id = sec.section_id
             LEFT JOIN academic_years ay ON afl.academic_year_id = ay.id
+            LEFT JOIN monthly_fee_slips mfs_ann ON mfs_ann.slip_id = afl.annual_billed_slip_id
             WHERE ${whereClause}
-            ORDER BY CASE afl.status WHEN 'unpaid' THEN 1 WHEN 'partial' THEN 2 ELSE 3 END, afl.admission_date DESC
+            ORDER BY CASE WHEN afl.status = 'unpaid' OR COALESCE(afl.annual_status, 'paid') = 'unpaid' THEN 1
+                          WHEN afl.status = 'partial' OR COALESCE(afl.annual_status, 'paid') = 'partial' THEN 2
+                          ELSE 3 END,
+                     afl.admission_date DESC
         `, params);
 
         // Stats where clause: includes class & academic_year filters, but keeps status independent so KPIs show the full picture
@@ -1388,7 +1541,13 @@ router.get('/admission-fees', async (req, res) => {
                    COUNT(*) FILTER (WHERE afl.status='paid') AS paid_count,      
                    COALESCE(SUM(afl.total_amount),0) AS total_billed,
                    COALESCE(SUM(afl.paid_amount),0) AS total_collected,
-                   COALESCE(SUM(afl.total_amount - afl.paid_amount - COALESCE(afl.discount_amount, 0)),0) AS total_outstanding
+                   COALESCE(SUM(afl.total_amount - afl.paid_amount - COALESCE(afl.discount_amount, 0)),0) AS total_outstanding,
+                   COUNT(*) FILTER (WHERE COALESCE(afl.annual_total, 0) > 0 AND COALESCE(afl.annual_status, 'paid') = 'unpaid') AS annual_unpaid_count,
+                   COUNT(*) FILTER (WHERE COALESCE(afl.annual_total, 0) > 0 AND COALESCE(afl.annual_status, 'paid') = 'partial') AS annual_partial_count,
+                   COUNT(*) FILTER (WHERE COALESCE(afl.annual_total, 0) > 0 AND COALESCE(afl.annual_status, 'paid') = 'paid') AS annual_paid_count,
+                   COALESCE(SUM(COALESCE(afl.annual_total, 0)), 0) AS annual_billed,
+                   COALESCE(SUM(COALESCE(afl.annual_paid, 0)), 0) AS annual_collected,
+                   COALESCE(SUM(GREATEST(0, COALESCE(afl.annual_total, 0) - COALESCE(afl.annual_paid, 0) - COALESCE(afl.annual_discount, 0))), 0) AS annual_outstanding
             FROM admission_fee_ledger afl
             JOIN students s ON afl.student_id = s.student_id
             WHERE ${statsWhere}`, statsParams);
@@ -1410,6 +1569,11 @@ router.get('/admission-fees/student/:student_id', async (req, res) => {
         const { student_id } = req.params;
         const ledger = await pool.query(`
             SELECT afl.*, (afl.total_amount - afl.paid_amount - COALESCE(afl.discount_amount, 0)) AS remaining_amount,
+                COALESCE(afl.annual_total, 0) AS annual_total,
+                COALESCE(afl.annual_paid, 0) AS annual_paid,
+                COALESCE(afl.annual_discount, 0) AS annual_discount,
+                GREATEST(0, COALESCE(afl.annual_total, 0) - COALESCE(afl.annual_paid, 0) - COALESCE(afl.annual_discount, 0)) AS annual_remaining,
+                COALESCE(afl.annual_status, 'paid') AS annual_status,
                 s.first_name, s.last_name, s.admission_no, s.monthly_fee, s.father_name,
                 c.class_name, sec.section_name
             FROM admission_fee_ledger afl
@@ -1428,15 +1592,26 @@ router.post('/admission-fees/:ledger_id/pay', async (req, res) => {
     const client = await pool.connect();
     try {
         const { ledger_id } = req.params;
-        const { amount_paid, discount_amount, payment_method, received_by, reference_no, notes, payment_date, include_tuition, tuition_amount, tuition_received } = req.body;
+        const {
+            amount_paid, discount_amount,
+            annual_amount_paid, annual_discount_amount,
+            payment_method, received_by, reference_no, notes, payment_date,
+            include_tuition, tuition_amount, tuition_received
+        } = req.body;
 
         const payVal = parseFloat(amount_paid) || 0;
         const discVal = parseFloat(discount_amount) || 0;
+        const annPayVal = parseFloat(annual_amount_paid) || 0;
+        const annDiscVal = parseFloat(annual_discount_amount) || 0;
         const tuitionAmt = parseFloat(tuition_amount) || 0;
         const tuitionRec = parseFloat(tuition_received) || 0;
 
-        if (payVal < 0 || discVal < 0 || (payVal === 0 && discVal === 0 && (!include_tuition || tuitionRec <= 0)))
-            return res.status(400).json({ error: 'amount_paid, discount, or tuition_received must be greater than 0' });
+        if (
+            payVal < 0 || discVal < 0 || annPayVal < 0 || annDiscVal < 0 ||
+            (payVal === 0 && discVal === 0 && annPayVal === 0 && annDiscVal === 0 && (!include_tuition || tuitionRec <= 0))
+        ) {
+            return res.status(400).json({ error: 'Payment or discount amount must be greater than 0' });
+        }
 
         await client.query('BEGIN');
         const ledger = await client.query(`
@@ -1458,6 +1633,13 @@ router.post('/admission-fees/:ledger_id/pay', async (req, res) => {
             });
         }
 
+        if (current.annual_billed_slip_id && (annPayVal > 0 || annDiscVal > 0)) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({
+                error: `Annual Fee is already billed onto monthly voucher #${current.annual_billed_slip_id}. Please collect it via Collect Fee.`
+            });
+        }
+
         const oldPaid = parseFloat(current.paid_amount) || 0;
         const oldDisc = parseFloat(current.discount_amount) || 0;
         const total = parseFloat(current.total_amount) || 0;
@@ -1469,22 +1651,38 @@ router.post('/admission-fees/:ledger_id/pay', async (req, res) => {
 
         if (remaining < 0) {
             await client.query('ROLLBACK');
-            return res.status(400).json({ error: `Overpayment/overdiscount not allowed. Remaining: Rs. ${(total - oldPaid - oldDisc).toFixed(0)}` });
+            return res.status(400).json({ error: `Admission Fee overpayment/overdiscount not allowed. Remaining: Rs. ${(total - oldPaid - oldDisc).toFixed(0)}` });
         }
 
-        const newStatus = remaining <= 0 ? 'paid' : (totalCleared > 0 ? 'partial' : 'unpaid');
+        const oldAnnPaid = parseFloat(current.annual_paid) || 0;
+        const oldAnnDisc = parseFloat(current.annual_discount) || 0;
+        const annTotal = parseFloat(current.annual_total) || 0;
+        const newAnnPaid = oldAnnPaid + annPayVal;
+        const newAnnDisc = oldAnnDisc + annDiscVal;
+        const annRemaining = annTotal - (newAnnPaid + newAnnDisc);
+
+        if (annRemaining < 0) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({ error: `Annual Fee overpayment/overdiscount not allowed. Remaining: Rs. ${(annTotal - oldAnnPaid - oldAnnDisc).toFixed(0)}` });
+        }
+
+        const newStatus = total <= 0 ? 'paid' : (remaining <= 0 ? 'paid' : (totalCleared > 0 ? 'partial' : 'unpaid'));
+        const newAnnStatus = annTotal <= 0 ? 'paid' : (annRemaining <= 0 ? 'paid' : ((newAnnPaid + newAnnDisc) > 0 ? 'partial' : 'unpaid'));
 
         const insertRes = await client.query(`
-            INSERT INTO admission_fee_payments (ledger_id, amount_paid, discount_amount, payment_date, payment_method, received_by, reference_no, notes, academic_year_id) 
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING payment_id
-        `, [ledger_id, payVal, discVal, payment_date || new Date(), payment_method || 'cash', received_by, reference_no, notes, current.academic_year_id || null]);
+            INSERT INTO admission_fee_payments (ledger_id, amount_paid, discount_amount, annual_amount_paid, annual_discount_amount, payment_date, payment_method, received_by, reference_no, notes, academic_year_id) 
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING payment_id
+        `, [ledger_id, payVal, discVal, annPayVal, annDiscVal, payment_date || new Date(), payment_method || 'cash', received_by, reference_no, notes, current.academic_year_id || null]);
 
         const updated = await client.query(`
             UPDATE admission_fee_ledger 
-            SET paid_amount=$1, discount_amount=$2, status=$3 
-            WHERE ledger_id=$4 
-            RETURNING *, (total_amount - paid_amount - discount_amount) AS remaining_amount
-        `, [newPaid, newDisc, newStatus, ledger_id]);
+            SET paid_amount=$1, discount_amount=$2, status=$3,
+                annual_paid=$4, annual_discount=$5, annual_status=$6
+            WHERE ledger_id=$7 
+            RETURNING *,
+                (total_amount - paid_amount - discount_amount) AS remaining_amount,
+                (COALESCE(annual_total, 0) - COALESCE(annual_paid, 0) - COALESCE(annual_discount, 0)) AS annual_remaining
+        `, [newPaid, newDisc, newStatus, newAnnPaid, newAnnDisc, newAnnStatus, ledger_id]);
 
         // Process seamlessly injected Current Month Tuition Fee into monthly slips
         if (include_tuition && tuitionAmt > 0) {
@@ -2436,6 +2634,7 @@ router.post('/:id/pay', async (req, res) => {
             }
         }
         // ─────────────────────────────────────────────────────────────────────
+        await syncAnnualLedgerFromSlip(client, id);
 
         await client.query('COMMIT');
         res.json({ message: 'Payment recorded', slip: updated.rows[0] });
@@ -2644,6 +2843,7 @@ router.delete('/payments/:payment_id', async (req, res) => {
             }
         }
         // ─────────────────────────────────────────────────────────────────────
+        await syncAnnualLedgerFromSlip(client, p.slip_id);
 
         await client.query('COMMIT');
         res.json({ message: 'Payment reversed successfully', slip: updated.rows[0] });
@@ -2743,6 +2943,30 @@ router.delete('/class/:class_id/month/:month/year/:year', async (req, res) => {
                     );
                 }
             }
+        }
+
+        // Restore unbilled Annual Fee status for any admission ledger linked to reversed slips
+        const unlinkedAnnRes = await client.query(
+            `UPDATE admission_fee_ledger
+             SET annual_billed_slip_id = NULL
+             WHERE annual_billed_slip_id = ANY($1)
+             RETURNING ledger_id, COALESCE(annual_total, 0) AS annual_total, COALESCE(annual_discount, 0) AS annual_discount`,
+            [deleteIds]
+        );
+        for (const row of unlinkedAnnRes.rows) {
+            const directRes = await client.query(
+                `SELECT COALESCE(SUM(COALESCE(annual_amount_paid, 0)), 0) AS direct_paid
+                 FROM admission_fee_payments WHERE ledger_id = $1`,
+                [row.ledger_id]
+            );
+            const directPaid = parseFloat(directRes.rows[0]?.direct_paid || 0);
+            const annTotal = parseFloat(row.annual_total || 0);
+            const annDisc = parseFloat(row.annual_discount || 0);
+            const newAnnStatus = annTotal <= 0 ? 'paid' : ((directPaid + annDisc) >= annTotal ? 'paid' : ((directPaid + annDisc) > 0 ? 'partial' : 'unpaid'));
+            await client.query(
+                `UPDATE admission_fee_ledger SET annual_paid = $1, annual_status = $2 WHERE ledger_id = $3`,
+                [directPaid, newAnnStatus, row.ledger_id]
+            );
         }
 
         // Delete payments for partial slips first
@@ -3258,6 +3482,42 @@ router.delete('/:id/line-items/:item_id', async (req, res) => {
              ORDER BY sli.item_id ASC`,
             [slipId]
         );
+
+        // If an Annual line item was removed from this voucher, unlink admission_fee_ledger if no Annual lines remain
+        if ((item.head_name || '').toLowerCase().includes('annual')) {
+            const hasRemainingAnnual = remainingItemsRes.rows.some(
+                (r) => (r.head_name || '').toLowerCase().includes('annual')
+            );
+            if (!hasRemainingAnnual) {
+                const unlinkedAnnRes = await client.query(
+                    `UPDATE admission_fee_ledger
+                     SET annual_billed_slip_id = NULL
+                     WHERE annual_billed_slip_id = $1
+                     RETURNING ledger_id, COALESCE(annual_total, 0) AS annual_total, COALESCE(annual_discount, 0) AS annual_discount`,
+                    [slipId]
+                );
+                for (const row of unlinkedAnnRes.rows) {
+                    const directRes = await client.query(
+                        `SELECT COALESCE(SUM(COALESCE(annual_amount_paid, 0)), 0) AS direct_paid
+                         FROM admission_fee_payments
+                         WHERE ledger_id = $1`,
+                        [row.ledger_id]
+                    );
+                    const directPaid = parseFloat(directRes.rows[0]?.direct_paid || 0);
+                    const annTotal = parseFloat(row.annual_total || 0);
+                    const annDisc = parseFloat(row.annual_discount || 0);
+                    const annStatus = annTotal <= 0
+                        ? 'paid'
+                        : ((directPaid + annDisc) >= annTotal ? 'paid' : ((directPaid + annDisc) > 0 ? 'partial' : 'unpaid'));
+                    await client.query(
+                        `UPDATE admission_fee_ledger SET annual_paid = $1, annual_status = $2 WHERE ledger_id = $3`,
+                        [directPaid, annStatus, row.ledger_id]
+                    );
+                }
+            } else {
+                await syncAnnualLedgerFromSlip(client, slipId);
+            }
+        }
 
         const effectiveFamilyId = slip.family_id || slip.student_family_id || null;
         let familyMembers = [];

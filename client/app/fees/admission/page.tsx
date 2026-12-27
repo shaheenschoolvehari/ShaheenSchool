@@ -23,6 +23,15 @@ interface Ledger {
   discount_amount?: number;
   remaining_amount: number;
   status: "unpaid" | "partial" | "paid";
+  annual_total?: number;
+  annual_paid?: number;
+  annual_discount?: number;
+  annual_remaining?: number;
+  annual_status?: "unpaid" | "partial" | "paid";
+  annual_billed_slip_id?: number | null;
+  annual_slip_month?: number | null;
+  annual_slip_year?: number | null;
+  annual_slip_status?: string | null;
   admission_date: string;
   last_payment_date?: string | null;
   last_payment_id?: number | null;
@@ -39,11 +48,19 @@ interface Stats {
   total_billed: string;
   total_collected: string;
   total_outstanding: string;
+  annual_unpaid_count?: string;
+  annual_partial_count?: string;
+  annual_paid_count?: string;
+  annual_billed?: string;
+  annual_collected?: string;
+  annual_outstanding?: string;
 }
 
 interface PaymentForm {
   amount_paid: string;
   discount_amount: string;
+  annual_amount_paid: string;
+  annual_discount_amount: string;
   payment_method: string;
   received_by: string;
   reference_no: string;
@@ -88,6 +105,8 @@ export default function AdmissionFeePage() {
     notes: "",
     payment_date: new Date().toISOString().split("T")[0],
     discount_amount: "",
+    annual_amount_paid: "",
+    annual_discount_amount: "",
   });
   const [paying, setPaying] = useState(false);
   const [payError, setPayError] = useState("");
@@ -188,7 +207,9 @@ export default function AdmissionFeePage() {
     paymentId?: number,
     tuitionAmount: number = 0,
     tuitionReceived: number = 0,
-    prevDiscount: number = 0
+    prevDiscount: number = 0,
+    annualReceivingAmt: number = 0,
+    annualDiscountAmt: number = 0
   ) => {
     const escStr = (text: unknown): string => {
       return String(text ?? '')
@@ -205,6 +226,14 @@ export default function AdmissionFeePage() {
     const currDiscVal = parseFloat(discountAmt as any) || 0;
     const totalDiscount = prevDiscVal + currDiscVal;
     const recVal = parseFloat(receivingAmt as any) || 0;
+    const annTotal = parseFloat(ledger.annual_total as any) || 0;
+    const annPrevPaid = parseFloat(ledger.annual_paid as any) || 0;
+    const annPrevDisc = parseFloat(ledger.annual_discount as any) || 0;
+    const annRecVal = parseFloat(annualReceivingAmt as any) || 0;
+    const annDiscVal = parseFloat(annualDiscountAmt as any) || 0;
+    const annNetBeforeCurr = Math.max(0, annTotal - annPrevPaid - annPrevDisc);
+    const annRemainingAfter = Math.max(0, annNetBeforeCurr - annRecVal - annDiscVal);
+
     const tAmt = parseFloat(tuitionAmount as any) || 0;
     const tRec = parseFloat(tuitionReceived as any) || 0;
 
@@ -242,18 +271,20 @@ export default function AdmissionFeePage() {
     let srNo = 0;
     let feeRows = "";
 
-    srNo++;
-    feeRows += `<tr>
-      <td>${srNo}</td>
-      <td>Admission Fee</td>
-      <td>${fmtMoney(total)}</td>
-    </tr>`;
+    if (total > 0) {
+      srNo++;
+      feeRows += `<tr>
+        <td>${srNo}</td>
+        <td>Admission Fee</td>
+        <td>${fmtMoney(total)}</td>
+      </tr>`;
+    }
 
     if (prevPaidVal > 0) {
       srNo++;
       feeRows += `<tr>
         <td>${srNo}</td>
-        <td>Previous Payment (Credit)</td>
+        <td>Previous Admission Credit</td>
         <td>- ${fmtMoney(prevPaidVal)}</td>
       </tr>`;
     }
@@ -261,8 +292,16 @@ export default function AdmissionFeePage() {
       srNo++;
       feeRows += `<tr>
         <td>${srNo}</td>
-        <td>Discount</td>
+        <td>Admission Discount</td>
         <td>- ${fmtMoney(totalDiscount)}</td>
+      </tr>`;
+    }
+    if (annTotal > 0 || annRecVal > 0) {
+      srNo++;
+      feeRows += `<tr>
+        <td>${srNo}</td>
+        <td>Annual Fee / Fund${annPrevPaid > 0 ? ` (Net Rem)` : ""}</td>
+        <td>${fmtMoney(annTotal > 0 ? Math.max(0, annTotal - annPrevPaid - annPrevDisc - annDiscVal) : annRecVal)}</td>
       </tr>`;
     }
     if (tAmt > 0) {
@@ -274,9 +313,10 @@ export default function AdmissionFeePage() {
       </tr>`;
     }
 
-    const netTotalPayable = admNetPayable + (tAmt > 0 ? tAmt : 0);
-    const netReceivingAmt = recVal + (tAmt > 0 ? tRec : 0);
-    const netBalance = balance + (tAmt > 0 ? Math.max(0, tAmt - tRec) : 0);
+    const annPayableThisTime = Math.max(0, annNetBeforeCurr - annDiscVal);
+    const netTotalPayable = admNetPayable + annPayableThisTime + (tAmt > 0 ? tAmt : 0);
+    const netReceivingAmt = recVal + annRecVal + (tAmt > 0 ? tRec : 0);
+    const netBalance = balance + annRemainingAfter + (tAmt > 0 ? Math.max(0, tAmt - tRec) : 0);
 
     srNo++;
     feeRows += `<tr class="subtotal-row">
@@ -556,14 +596,18 @@ export default function AdmissionFeePage() {
 
   const openPayModal = (ledger: Ledger) => {
     setSelectedLedger(ledger);
+    const annRem = parseFloat((ledger.annual_remaining ?? 0) as any) || 0;
+    const annLockedOnSlip = Boolean(ledger.annual_billed_slip_id);
     setPayForm({
-      amount_paid: ledger.remaining_amount.toString(),
+      amount_paid: (parseFloat(ledger.remaining_amount as any) || 0).toString(),
       payment_method: "cash",
       received_by: user?.username || "",
       reference_no: "",
       notes: "",
       payment_date: new Date().toISOString().split("T")[0],
       discount_amount: "0",
+      annual_amount_paid: (!annLockedOnSlip && annRem > 0) ? annRem.toString() : "0",
+      annual_discount_amount: "0",
     });
     setIncludeTuitionFee(false);
     setTuitionAmount(ledger.monthly_fee ? String(ledger.monthly_fee) : "0");
@@ -610,7 +654,9 @@ export default function AdmissionFeePage() {
           data.payment_id || selectedLedger.ledger_id,
           includeTuitionFee ? parseFloat(tuitionAmount) || 0 : 0,
           includeTuitionFee ? parseFloat(tuitionReceived) || 0 : 0,
-          parseFloat(selectedLedger.discount_amount as any) || 0
+          parseFloat(selectedLedger.discount_amount as any) || 0,
+          parseFloat(payForm.annual_amount_paid) || 0,
+          parseFloat(payForm.annual_discount_amount) || 0
         );
       }
 
@@ -758,6 +804,21 @@ export default function AdmissionFeePage() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {stats && parseFloat(stats.annual_billed || "0") > 0 && (
+        <div className="alert border-0 shadow-sm mb-4 d-flex flex-wrap align-items-center justify-content-between gap-2" style={{ background: "#f0fdf4", borderLeft: "4px solid #16a34a" }}>
+          <div className="fw-bold text-success d-flex align-items-center gap-2">
+            <i className="bi bi-calendar2-check-fill" />
+            <span>Annual Fee / Fund (From New Admissions):</span>
+          </div>
+          <div className="d-flex flex-wrap gap-3 small fw-semibold">
+            <span>Billed: <strong className="text-dark">{fmt(stats.annual_billed || 0)}</strong></span>
+            <span>Collected: <strong className="text-success">{fmt(stats.annual_collected || 0)}</strong></span>
+            <span>Outstanding: <strong className="text-danger">{fmt(stats.annual_outstanding || 0)}</strong></span>
+            <span>Pending Students: <strong className="text-dark">{(parseInt(stats.annual_unpaid_count || "0", 10) + parseInt(stats.annual_partial_count || "0", 10))}</strong></span>
+          </div>
         </div>
       )}
 
@@ -937,6 +998,7 @@ export default function AdmissionFeePage() {
                     <th className="py-3 text-secondary">Class</th>
                     <th className="py-3 text-secondary">Monthly Fee</th>
                     <th className="py-3 text-secondary">Admission Fee</th>
+                    <th className="py-3 text-secondary">Annual Fee</th>
                     <th className="py-3 text-secondary">Paid</th>
                     <th className="py-3 text-secondary">
                       <span className="text-danger fw-bold">Remaining</span>
@@ -948,11 +1010,20 @@ export default function AdmissionFeePage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((ledger) => (
+                  {filtered.map((ledger) => {
+                    const hasAdmRem = (parseFloat(ledger.remaining_amount as any) || 0) > 0;
+                    const annTotal = parseFloat((ledger.annual_total ?? 0) as any) || 0;
+                    const annRem = parseFloat((ledger.annual_remaining ?? 0) as any) || 0;
+                    const annPaidVal = parseFloat((ledger.annual_paid ?? 0) as any) || 0;
+                    const hasAnnCollectibleHere = annRem > 0 && !ledger.annual_billed_slip_id;
+                    const isAllCleared = ledger.status === "paid" && (!annTotal || ledger.annual_status === "paid");
+                    const totalPaidAll = (parseFloat(ledger.paid_amount as any) || 0) + annPaidVal;
+                    const totalRemAll = (parseFloat(ledger.remaining_amount as any) || 0) + annRem;
+                    return (
                     <tr
                       key={ledger.ledger_id}
                       className={
-                        ledger.status !== "paid"
+                        !isAllCleared
                           ? "table-danger bg-opacity-10"
                           : ""
                       }
@@ -1013,28 +1084,57 @@ export default function AdmissionFeePage() {
                         <div className="text-muted small">per month</div>
                       </td>
                       <td className="fw-bold text-dark">
-                        {fmt(ledger.total_amount)}
+                        {parseFloat(ledger.total_amount as any) > 0 ? fmt(ledger.total_amount) : <span className="text-muted fw-normal">—</span>}
+                      </td>
+                      <td>
+                        {annTotal > 0 ? (
+                          <div>
+                            <div className="fw-bold text-dark">{fmt(annTotal)}</div>
+                            {ledger.annual_billed_slip_id ? (
+                              <span className="badge bg-info bg-opacity-15 text-primary border border-info" style={{ fontSize: "0.66rem" }}>
+                                On Voucher #{ledger.annual_billed_slip_id}
+                              </span>
+                            ) : ledger.annual_status === "paid" ? (
+                              <span className="badge bg-success bg-opacity-15 text-success" style={{ fontSize: "0.66rem" }}>Paid</span>
+                            ) : (
+                              <span className="badge bg-warning bg-opacity-25 text-dark" style={{ fontSize: "0.66rem" }}>
+                                Rem: {fmt(annRem)}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-muted small">—</span>
+                        )}
                       </td>
                       <td className="text-success fw-bold">
-                        {fmt(ledger.paid_amount)}
-                        {parseFloat(ledger.discount_amount as any || "0") > 0 && (
+                        {fmt(totalPaidAll)}
+                        {(parseFloat(ledger.discount_amount as any || "0") + parseFloat((ledger.annual_discount ?? 0) as any)) > 0 && (
                           <div className="text-info fw-semibold" style={{ fontSize: "0.72rem" }}>
-                            Disc: {fmt(ledger.discount_amount!)}
+                            Disc: {fmt(parseFloat(ledger.discount_amount as any || "0") + parseFloat((ledger.annual_discount ?? 0) as any))}
                           </div>
                         )}
                       </td>
                       <td>
-                        {ledger.status === "paid" ? (
+                        {isAllCleared ? (
                           <span className="text-success fw-bold">—</span>
                         ) : (
-                          <span className="fw-bold text-danger fs-6">
-                            {fmt(ledger.remaining_amount)}
-                          </span>
+                          <div>
+                            <span className="fw-bold text-danger fs-6">
+                              {fmt(totalRemAll)}
+                            </span>
+                            {hasAdmRem && annRem > 0 && (
+                              <div className="text-muted" style={{ fontSize: "0.68rem" }}>
+                                Adm {fmt(ledger.remaining_amount)} + Ann {fmt(annRem)}
+                              </div>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td>
                         <div className="d-flex flex-column align-items-center gap-1">
-                          {statusBadge(ledger.status)}
+                          {parseFloat(ledger.total_amount as any) > 0
+                            ? statusBadge(ledger.status)
+                            : statusBadge(ledger.annual_status || ledger.status)}
                           {ledger.is_active_year === false && (
                             <span className="badge bg-secondary" style={{ fontSize: "0.62rem" }}>
                               <i className="bi bi-lock-fill me-1"></i>Closed
@@ -1054,7 +1154,7 @@ export default function AdmissionFeePage() {
                         >
                           <i className="bi bi-person text-secondary"></i>
                         </button>
-                        {ledger.status !== "paid" &&
+                        {(hasAdmRem || hasAnnCollectibleHere) &&
                           hasPermission("fees", "write") &&
                           ledger.is_active_year !== false && (
                             <button
@@ -1065,12 +1165,17 @@ export default function AdmissionFeePage() {
                               <i className="bi bi-cash-coin me-1"></i>Receive
                             </button>
                           )}
-                        {ledger.status !== "paid" && ledger.is_active_year === false && (
+                        {!hasAdmRem && annRem > 0 && ledger.annual_billed_slip_id && (
+                          <span className="badge bg-light text-primary border px-2 py-1" style={{ fontSize: "0.72rem" }}>
+                            In Monthly Voucher
+                          </span>
+                        )}
+                        {(hasAdmRem || hasAnnCollectibleHere) && ledger.is_active_year === false && (
                           <span className="badge bg-secondary px-2 py-1" style={{ fontSize: "0.72rem" }}>
                             <i className="bi bi-lock-fill me-1"></i>Locked
                           </span>
                         )}
-                        {ledger.status === "paid" && (
+                        {isAllCleared && (
                           <div className="d-flex align-items-center gap-2 justify-content-end">
                             <span className="badge rounded-pill bg-success bg-opacity-10 text-success border border-success small px-3 py-2">
                               <i className="bi bi-check2 me-1"></i>Cleared
@@ -1085,7 +1190,12 @@ export default function AdmissionFeePage() {
                                   parseFloat(ledger.discount_amount as any) || 0,
                                   ledger.last_payment_date || ledger.admission_date || new Date().toISOString(),
                                   0,
-                                  ledger.last_payment_id || ledger.ledger_id
+                                  ledger.last_payment_id || ledger.ledger_id,
+                                  0,
+                                  0,
+                                  0,
+                                  parseFloat((ledger.annual_paid ?? 0) as any) || 0,
+                                  parseFloat((ledger.annual_discount ?? 0) as any) || 0
                                 )
                               }
                             >
@@ -1095,7 +1205,8 @@ export default function AdmissionFeePage() {
                         )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1226,7 +1337,7 @@ export default function AdmissionFeePage() {
                     </div>
                     <div className="col-12">
                       <label className="form-label fw-bold small text-muted">
-                        Discount Amount
+                        Discount Amount (Admission Fee)
                       </label>
                       <div className="input-group">
                         <span className="input-group-text bg-light fw-bold">
@@ -1255,9 +1366,68 @@ export default function AdmissionFeePage() {
                         />
                       </div>
                       <small className="text-muted">
-                        Will reduce the remaining balance directly.
+                        Will reduce the remaining Admission Fee balance directly.
                       </small>
                     </div>
+                    {Number(selectedLedger.annual_total || 0) > 0 && (
+                      <div className="col-12 mt-2 p-3 rounded border" style={{ background: "#f0fdf4", borderColor: "#bbf7d0" }}>
+                        <div className="d-flex justify-content-between align-items-center mb-2">
+                          <span className="fw-bold text-success">
+                            <i className="bi bi-calendar2-check-fill me-1.5" />Annual Fee / Fund
+                          </span>
+                          <span className="small fw-semibold">
+                            Total: {fmt(selectedLedger.annual_total || 0)} • Paid: {fmt(selectedLedger.annual_paid || 0)} • Rem: <strong className="text-danger">{fmt(selectedLedger.annual_remaining || 0)}</strong>
+                          </span>
+                        </div>
+                        {selectedLedger.annual_billed_slip_id ? (
+                          <div className="small text-primary fw-semibold">
+                            <i className="bi bi-info-circle me-1" />
+                            Pending Annual Fee has been transferred to Monthly Voucher #{selectedLedger.annual_billed_slip_id}. Please collect it from Collect Fee.
+                          </div>
+                        ) : Number(selectedLedger.annual_remaining || 0) <= 0 ? (
+                          <div className="small text-success fw-semibold">
+                            <i className="bi bi-check-circle-fill me-1" />Annual Fee already cleared.
+                          </div>
+                        ) : (
+                          <div className="row g-2">
+                            <div className="col-md-6">
+                              <label className="form-label fw-bold small text-muted mb-1">Annual Fee Receiving</label>
+                              <input
+                                type="number"
+                                className="form-control fw-bold text-success"
+                                min="0"
+                                max={Math.max(0, (selectedLedger.annual_remaining || 0) - (parseFloat(payForm.annual_discount_amount) || 0))}
+                                onKeyDown={(e) => ["e", "E", "+", "-"].includes(e.key) && e.preventDefault()}
+                                value={payForm.annual_amount_paid}
+                                onChange={(e) => setPayForm((p) => ({ ...p, annual_amount_paid: e.target.value }))}
+                                placeholder="0"
+                              />
+                            </div>
+                            <div className="col-md-6">
+                              <label className="form-label fw-bold small text-muted mb-1">Annual Discount</label>
+                              <input
+                                type="number"
+                                className="form-control"
+                                min="0"
+                                max={selectedLedger.annual_remaining || 0}
+                                onKeyDown={(e) => ["e", "E", "+", "-"].includes(e.key) && e.preventDefault()}
+                                value={payForm.annual_discount_amount}
+                                onChange={(e) => {
+                                  const disc = parseFloat(e.target.value) || 0;
+                                  const newAnnPaid = Math.max(0, (selectedLedger.annual_remaining || 0) - disc);
+                                  setPayForm((p) => ({
+                                    ...p,
+                                    annual_discount_amount: e.target.value,
+                                    annual_amount_paid: newAnnPaid.toString(),
+                                  }));
+                                }}
+                                placeholder="0"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <div className="col-12 mt-3 p-3 bg-light rounded border border-info">
                       <div className="form-check form-switch mb-3">
                         <input
