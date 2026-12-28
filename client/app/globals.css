@@ -2526,10 +2526,82 @@ html, body { overflow-x: hidden; }
   }
 }
 
+html.is-printing .sl-bottom-nav,
+html.is-printing .sl-topbar,
+html.is-printing .sl-sidebar,
+html.is-printing .sl-desk-bar,
+html.is-printing .sl-overlay,
+html.is-printing .sl-bottom-sheet,
+html.is-printing .sl-sheet-backdrop,
+html.is-printing .sl-dock,
+html.is-printing .sl-toggle,
+html.is-printing .gs-desktop,
+html.is-printing .gs-mobile-sheet,
+html.is-printing .notif-dropdown-panel,
+html.is-printing .nav-overlay {
+  display: none !important;
+  visibility: hidden !important;
+}
+html.is-printing .sl-layout,
+html.is-printing .sl-body,
+html.is-printing .sl-workspace {
+  display: block !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  background: #fff !important;
+}
+html.is-printing .sl-main {
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  max-height: none !important;
+  height: auto !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: #fff !important;
+}
+
 @media print {
   .card, .card-custom, .btn, .form-control, .modal-content {
     border-radius: 0 !important;
     corner-shape: initial;
+  }
+  .sl-sidebar, .sl-topbar, .sl-overlay, .nav-overlay,
+  .sl-bottom-nav, .sl-bottom-sheet, .sl-sheet-backdrop,
+  .sl-desk-bar, .sl-dock, .sl-toggle,
+  .gs-desktop, .gs-mobile-sheet, .notif-dropdown-panel,
+  .no-print {
+    display: none !important;
+    visibility: hidden !important;
+  }
+  .sl-layout,
+  .sl-body,
+  .sl-workspace {
+    display: block !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #fff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .sl-main {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
   }
 }
 
