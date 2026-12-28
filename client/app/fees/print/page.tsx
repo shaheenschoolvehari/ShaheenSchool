@@ -314,11 +314,19 @@ function VoucherSlip({ v, serial, month, year, school, filterClassId }: { v: Vou
         fineCutoffDateStr = `${d} ${monthName ? monthName.substring(0, 3) : ''} ${year}`;
     }
 
-    const pendingMonths = v.pending_months_count || (v.primary as any).pending_months_count || 1;
+    const hasArrearsOnVoucher = regularFeeItems.some(f => {
+        const d = (f.desc || '').toLowerCase();
+        return (Number(f.amount) || 0) > 0 && (
+            d.includes('previous') ||
+            d.includes('arrear') ||
+            d.includes('opening balance')
+        );
+    });
+    const showDefaulterWarning = hasArrearsOnVoucher;
 
     const studentCount = Math.max(MIN_STUDENTS, Math.min(rawStudentRows.length, MAX_STUDENTS));
     const feeCount = Math.max(MIN_FEES, feeRows.length);
-    const extraRows = (studentCount - MIN_STUDENTS) + (feeCount - MIN_FEES) + (lateFineAmount > 0 ? 2 : 0) + (pendingMonths >= 2 ? 1 : 0);
+    const extraRows = (studentCount - MIN_STUDENTS) + (feeCount - MIN_FEES) + (lateFineAmount > 0 ? 2 : 0) + (showDefaulterWarning ? 1 : 0);
     const compactClass = extraRows >= 5 ? ' table-ultra-compact' : (extraRows >= 2 ? ' table-compact' : '');
 
     const schoolName = school.school_name || 'Falcon School System';
@@ -408,7 +416,7 @@ function VoucherSlip({ v, serial, month, year, school, filterClassId }: { v: Vou
                     </tbody>
                 </table>
 
-                {pendingMonths >= 2 && (
+                {showDefaulterWarning && (
                     <div className="defaulter-warning-box">
                         <strong> تنبیہ:⚠️</strong> محترم والدین! آپ کی فیس کے بقایاجات واجب الادا ہیں۔ براہِ کرم بقایا فیس جلد از جلد جمع کروائیں۔
                     </div>
@@ -614,7 +622,7 @@ export default function PrintSlipsPage() {
             setMessage({ type: 'danger', text: 'Please select Month and Year.' });
             return;
         }
-        setLoading(true); setMessage(null); setSelected(new Set()); setVouchers([]); setCoveredStudents([]); setStats(null);
+        setLoading(true); setMessage(null); setSelected(new Set());
         try {
             const targetYearId = (selectedAcademicYear && selectedAcademicYear !== 'all') ? selectedAcademicYear : (activeYear ? activeYear.id.toString() : '');
             const yrParam = targetYearId ? `&academic_year_id=${targetYearId}` : '';
@@ -623,50 +631,7 @@ export default function PrintSlipsPage() {
             const data = await r.json();
             if (!r.ok) throw new Error(data.error);
 
-            const getClassRank = (className?: string, classId?: number) => {
-                if (!className) return typeof classId === 'number' ? classId : 0;
-                const name = className.toString().trim().toLowerCase();
-                const numMatch = name.match(/\b(\d+)(?:st|nd|rd|th)?\b/) || name.match(/(\d+)/);
-                if (numMatch) return parseInt(numMatch[1], 10);
-                if (name.includes('prep') || name.includes('kg') || name.includes('kindergarten')) return 0;
-                if (name.includes('nursery')) return -1;
-                if (name.includes('reception') || name.includes('play') || name.includes('pg') || name.includes('daycare') || name.includes('montessori')) return -2;
-                return typeof classId === 'number' ? classId : 0;
-            };
-
-            const compareSections = (secA?: string, secB?: string) => {
-                const sA = (secA || '').toString().trim().toLowerCase();
-                const sB = (secB || '').toString().trim().toLowerCase();
-                if (!sA && !sB) return 0;
-                if (!sA) return 1;
-                if (!sB) return -1;
-                return sA.localeCompare(sB, undefined, { sensitivity: 'base' });
-            };
-
-            const sortedList = (data.vouchers || []).sort((a: Voucher, b: Voucher) => {
-                const rankA = getClassRank(a.primary.class_name, a.primary.c_class_id || a.primary.class_id);
-                const rankB = getClassRank(b.primary.class_name, b.primary.c_class_id || b.primary.class_id);
-                if (rankA !== rankB) return rankB - rankA;
-
-                const clsA = (a.primary.class_name || '').trim().toLowerCase();
-                const clsB = (b.primary.class_name || '').trim().toLowerCase();
-                if (clsA !== clsB) {
-                    const clsComp = clsA.localeCompare(clsB);
-                    if (clsComp !== 0) return clsComp;
-                }
-
-                const secComp = compareSections((a.primary as any).section_name, (b.primary as any).section_name);
-                if (secComp !== 0) return secComp;
-
-                if (!a.is_printed && b.is_printed) return -1;
-                if (a.is_printed && !b.is_printed) return 1;
-
-                const nameA = `${a.primary.first_name || ''} ${a.primary.last_name || ''}`.trim().toLowerCase();
-                const nameB = `${b.primary.first_name || ''} ${b.primary.last_name || ''}`.trim().toLowerCase();
-                return nameA.localeCompare(nameB);
-            });
-
-            setVouchers(sortedList);
+            setVouchers(data.vouchers || []);
             setCoveredStudents(data.covered_students || []);
             setStats(data.stats || null);
         } catch (err: any) { setMessage({ type: 'danger', text: err.message }); }
@@ -689,33 +654,53 @@ export default function PrintSlipsPage() {
     useEffect(() => {
         if (!printing) return;
         let cancelled = false;
+        let printed = false;
+        let finished = false;
+
+        document.documentElement.classList.add('is-printing');
+        document.body.classList.add('is-printing');
+
+        const finish = () => {
+            if (cancelled || finished) return;
+            finished = true;
+            window.removeEventListener('afterprint', finish);
+            setShowConfirm(true);
+        };
 
         const t = setTimeout(() => {
             if (cancelled) return;
 
-            const doAfterImagesLoad = () => {
-                if (cancelled) return;
+            const doPrint = () => {
+                if (cancelled || printed) return;
+                printed = true;
+                window.addEventListener('afterprint', finish);
                 window.print();
-                setTimeout(() => { setShowConfirm(true); setPrinting(false); }, 600);
+                setTimeout(finish, Math.min(12000, 2500 + pages.length * 40));
             };
 
-            const imgs = Array.from(document.querySelectorAll('img')) as HTMLImageElement[];
+            const imgs = Array.from(document.querySelectorAll('.voucher img')) as HTMLImageElement[];
             const pending = imgs.filter(img => !img.complete || img.naturalWidth === 0);
 
             if (pending.length === 0) {
-                doAfterImagesLoad();
+                doPrint();
             } else {
                 let done = 0;
-                const onDone = () => { done++; if (done >= pending.length) doAfterImagesLoad(); };
+                const onDone = () => { done++; if (done >= pending.length) doPrint(); };
                 pending.forEach(img => {
                     img.addEventListener('load', onDone, { once: true });
                     img.addEventListener('error', onDone, { once: true });
                 });
-                setTimeout(() => { if (!cancelled) doAfterImagesLoad(); }, 3000);
+                setTimeout(() => { if (!cancelled) doPrint(); }, 800);
             }
-        }, 150);
+        }, 80);
 
-        return () => { cancelled = true; clearTimeout(t); };
+        return () => {
+            cancelled = true;
+            clearTimeout(t);
+            window.removeEventListener('afterprint', finish);
+            document.documentElement.classList.remove('is-printing');
+            document.body.classList.remove('is-printing');
+        };
     }, [printing]);
 
     const handlePrint = () => {
@@ -731,24 +716,29 @@ export default function PrintSlipsPage() {
             const data = await r.json();
             if (!r.ok) throw new Error(data.error);
             setMessage({ type: 'success', text: `Marked ${pendingSlipIds.length} slip(s) as printed.` });
-            setShowConfirm(false); setSelected(new Set()); loadQueue();
+            setShowConfirm(false); setPrinting(false); setSelected(new Set()); loadQueue();
         } catch (err: any) { setMessage({ type: 'danger', text: err.message }); }
         finally { setMarkingPrinted(false); }
     };
 
     const printStyles = `
-        @font-face {
-            font-family: 'Jameel Noori Nastaleeq Web';
-            src: url('https://cdn.jsdelivr.net/npm/jameel-noori@1.1.2/fonts/jameel-noori-nastaleeq4.woff2') format('woff2');
-            font-weight: 100 900;
-            font-style: normal;
-            font-display: swap;
-        }
         @media print {
+            @font-face {
+                font-family: 'Jameel Noori Nastaleeq Web';
+                src: url('https://cdn.jsdelivr.net/npm/jameel-noori@1.1.2/fonts/jameel-noori-nastaleeq4.woff2') format('woff2');
+                font-weight: 100 900;
+                font-style: normal;
+                font-display: swap;
+            }
             @page { size: A4 landscape; margin: 0; }
-            .sl-sidebar, .sl-topbar, .sl-overlay, .sl-toggle { display: none !important; }
-            .sl-layout { display: block !important; overflow: visible !important; height: auto !important; }
-            .sl-main { margin-left: 0 !important; padding: 0 !important; width: 297mm !important; max-width: 297mm !important; overflow: visible !important; max-height: unset !important; height: auto !important; min-height: 0 !important; }
+            .sl-sidebar, .sl-topbar, .sl-overlay, .sl-toggle, .sl-desk-bar, .sl-dock,
+            .sl-bottom-nav, .sl-bottom-sheet, .sl-sheet-backdrop, .nav-overlay,
+            .gs-desktop, .gs-mobile-sheet, .notif-dropdown-panel, .no-print {
+                display: none !important;
+                visibility: hidden !important;
+            }
+            .sl-layout, .sl-body, .sl-workspace { display: block !important; overflow: visible !important; height: auto !important; padding: 0 !important; margin: 0 !important; background: #fff !important; }
+            .sl-main { margin: 0 !important; padding: 0 !important; width: 297mm !important; max-width: 297mm !important; overflow: visible !important; max-height: unset !important; height: auto !important; min-height: 0 !important; border: none !important; border-radius: 0 !important; box-shadow: none !important; background: #fff !important; }
             .fee-print-page { height: 210mm !important; overflow: hidden !important; }
             body, html { margin: 0 !important; padding: 0 !important; background: #fff !important; overflow: visible !important; font-family: 'Times New Roman', Times, serif; color: #000; }
             * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -1036,6 +1026,36 @@ export default function PrintSlipsPage() {
         }
     `;
 
+    const confirmModal = showConfirm && (
+                <>
+                    <div className="modal-backdrop fade show no-print" style={{ zIndex: 1040 }}></div>
+                    <div className="modal fade show d-block no-print" style={{ zIndex: 1050 }}>
+                        <div className="modal-dialog modal-dialog-centered">
+                            <div className="modal-content border-0 shadow-lg">
+                                <div className="modal-header text-white" style={{ backgroundColor: 'var(--primary-dark)' }}>
+                                    <h5 className="modal-title"><i className="bi bi-printer me-2"></i>Printing Complete?</h5>
+                                    <button className="btn-close btn-close-white" onClick={() => { setShowConfirm(false); setPrinting(false); }}></button>
+                                </div>
+                                <div className="modal-body p-4">
+                                    <p className="mb-2">Did <strong>{selectedVouchers.length} voucher(s)</strong> print successfully?</p>
+                                    <p className="text-muted small">Marking as printed prevents duplicate vouchers from being issued.</p>
+                                    <div className="alert alert-info py-2 small mb-0">
+                                        <i className="bi bi-info-circle me-1"></i>
+                                        {selectedVouchers.filter(v => v.voucher_type === 'family').length} family voucher(s) all siblings marked together.
+                                    </div>
+                                </div>
+                                <div className="modal-footer">
+                                    <button className="btn btn-secondary-custom" onClick={() => { setShowConfirm(false); setPrinting(false); }}>No Print Again</button>
+                                    <button className="btn btn-primary-custom fw-bold px-4" onClick={markAsPrinted} disabled={markingPrinted}>
+                                        {markingPrinted ? <><span className="spinner-border spinner-border-sm me-2"></span>Marking...</> : <><i className="bi bi-check-circle me-2"></i>Yes, Mark as Printed</>}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </>
+    );
+
     // ── Print layout (replaces entire page content while printing) ──────────
     if (printing) {
         return (
@@ -1062,6 +1082,7 @@ export default function PrintSlipsPage() {
                         </div>
                     ))}
                 </div>
+                {confirmModal}
             </>
         );
     }
@@ -1069,7 +1090,6 @@ export default function PrintSlipsPage() {
 
     return (
         <>
-            <style>{printStyles}</style>
             {school.school_logo_url && (
                 <img src={school.school_logo_url} alt="" aria-hidden="true"
                     style={{ position: 'absolute', width: 1, height: 1, opacity: 0, pointerEvents: 'none' }} />
@@ -1219,35 +1239,7 @@ export default function PrintSlipsPage() {
                 )}
             </div>
 
-            {showConfirm && (
-                <>
-                    <div className="modal-backdrop fade show no-print" style={{ zIndex: 1040 }}></div>
-                    <div className="modal fade show d-block no-print" style={{ zIndex: 1050 }}>
-                        <div className="modal-dialog modal-dialog-centered">
-                            <div className="modal-content border-0 shadow-lg">
-                                <div className="modal-header text-white" style={{ backgroundColor: 'var(--primary-dark)' }}>
-                                    <h5 className="modal-title"><i className="bi bi-printer me-2"></i>Printing Complete?</h5>
-                                    <button className="btn-close btn-close-white" onClick={() => setShowConfirm(false)}></button>
-                                </div>
-                                <div className="modal-body p-4">
-                                    <p className="mb-2">Did <strong>{selectedVouchers.length} voucher(s)</strong> print successfully?</p>
-                                    <p className="text-muted small">Marking as printed prevents duplicate vouchers from being issued.</p>
-                                    <div className="alert alert-info py-2 small mb-0">
-                                        <i className="bi bi-info-circle me-1"></i>
-                                        {selectedVouchers.filter(v => v.voucher_type === 'family').length} family voucher(s) all siblings marked together.
-                                    </div>
-                                </div>
-                                <div className="modal-footer">
-                                    <button className="btn btn-secondary-custom" onClick={() => setShowConfirm(false)}>No Print Again</button>
-                                    <button className="btn btn-primary-custom fw-bold px-4" onClick={markAsPrinted} disabled={markingPrinted}>
-                                        {markingPrinted ? <><span className="spinner-border spinner-border-sm me-2"></span>Marking...</> : <><i className="bi bi-check-circle me-2"></i>Yes, Mark as Printed</>}
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </>
-            )}
+            {confirmModal}
         </>
     );
 }
