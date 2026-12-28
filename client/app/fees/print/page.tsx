@@ -444,7 +444,7 @@ function VoucherCard({ v, idx, selected, onToggle, filterClassId }: { v: Voucher
 
     return (
         <div className={`card border-0 shadow-sm mb-2${selected ? ' border border-primary' : ''}`}
-            style={{ borderLeft: `4px solid ${v.is_printed ? '#198754' : isFam ? '#215E61' : '#FE7F2D'}`, cursor: 'pointer' }}
+            style={{ borderLeft: `4px solid ${v.is_printed ? '#198754' : isFam ? '#215E61' : '#FE7F2D'}`, cursor: 'pointer', height: 'auto' }}
             onClick={onToggle}>
             <div className="card-body py-2 px-3">
                 <div className="d-flex align-items-start gap-3">
@@ -1159,7 +1159,8 @@ export default function PrintSlipsPage() {
                 {vouchers.length > 0 && (
                     <div className="row g-4">
                         <div className="col-lg-8">
-                            <div className="card border-0 shadow-sm mb-3">
+                            <div className="d-flex flex-column" style={{ minHeight: 0 }}>
+                            <div className="card border-0 shadow-sm mb-3" style={{ height: 'auto' }}>
                                 <div className="card-body py-2 px-3 d-flex flex-wrap gap-2 align-items-center">
                                     <button className="btn btn-sm btn-outline-secondary" onClick={selectAllPending}>
                                         Select Pending ({vouchers.filter(v => !v.is_printed).length})
@@ -1173,6 +1174,7 @@ export default function PrintSlipsPage() {
                                 </div>
                             </div>
                             {vouchers.map((v, i) => <VoucherCard key={i} v={v} idx={i} selected={selected.has(i)} onToggle={() => toggleSelect(i)} filterClassId={classId || undefined} />)}
+                            </div>
                         </div>
                         <div className="col-lg-4">
                             <div className="card border-0 shadow-sm mb-3">

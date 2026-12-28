@@ -2503,11 +2503,12 @@ html, body { overflow-x: hidden; }
 }
 .dash-stat-grid > * {
   min-width: 0;
-  height: 100%;
 }
 
-.row > [class*="col"] > .card,
-.row > [class*="col-"] > .card {
+/* Only equalize a lone card in a column (stat tiles). Never stretch
+   list pages where a column contains a toolbar + many cards. */
+.row > [class*="col"] > .card:only-child,
+.row > [class*="col-"] > .card:only-child {
   height: 100%;
 }
 
