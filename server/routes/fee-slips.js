@@ -4,6 +4,7 @@ const pool = require('../db');
 const {
     MONTH_NAMES,
     CLASS_SENIORITY_ORDER,
+    getClassSeniorityRank,
     evaluateMembersTrusted,
     computeSlipTotalAndStatus,
     getActiveAcademicYear,
@@ -1821,7 +1822,11 @@ router.get('/print-queue', async (req, res) => {
             LEFT JOIN academic_years ay ON mfs.academic_year_id = ay.id
             LEFT JOIN slip_line_items sli ON mfs.slip_id = sli.slip_id
             LEFT JOIN fee_heads fh ON fh.head_id = sli.head_id
-            WHERE COALESCE(mfs.months_list, ARRAY[mfs.month]) = $1::int[] AND mfs.year = $2
+            WHERE mfs.year = $2
+              AND (
+                    mfs.months_list = $1::int[]
+                    OR (mfs.months_list IS NULL AND mfs.month = ALL($1::int[]) AND cardinality($1::int[]) = 1)
+                  )
               ${yearFilter}
             GROUP BY mfs.slip_id, mfs.student_id, mfs.family_id, mfs.class_id,
                      mfs.total_amount, mfs.paid_amount, mfs.status, mfs.due_date, mfs.issue_date,
@@ -1836,18 +1841,25 @@ router.get('/print-queue', async (req, res) => {
         await attachClassExamCollections(allSlips, pool);
 
         // Pre-calculate pending months count for all families and solo students in active session
+        const printMonths = mArr.map(Number).filter(n => !isNaN(n));
+        const printYear = parseInt(year, 10);
+        const pendingMonthFilter = printMonths.length > 0 && !isNaN(printYear)
+            ? `AND NOT (mfs.year = ${printYear} AND mfs.month = ANY(ARRAY[${printMonths.join(',')}]::int[]))`
+            : '';
         const pendingMonthsRes = await pool.query(`
             SELECT mfs.family_id, mfs.student_id, COUNT(DISTINCT mfs.month) AS pending_months_count
             FROM monthly_fee_slips mfs
             WHERE mfs.status IN ('unpaid', 'partial')
+              ${pendingMonthFilter}
               ${academic_year_id && academic_year_id !== 'all' ? `AND mfs.academic_year_id = ${parseInt(academic_year_id)}` : (activeYear ? `AND (mfs.academic_year_id = ${activeYear.id} OR mfs.academic_year_id IS NULL)` : '')}
             GROUP BY mfs.family_id, mfs.student_id
         `);
         const famPendingMap = {};
         const stuPendingMap = {};
         for (const r of pendingMonthsRes.rows) {
-            if (r.family_id) famPendingMap[r.family_id] = parseInt(r.pending_months_count) || 1;
-            if (r.student_id) stuPendingMap[r.student_id] = parseInt(r.pending_months_count) || 1;
+            const cnt = parseInt(r.pending_months_count, 10) || 0;
+            if (r.student_id) stuPendingMap[r.student_id] = cnt;
+            if (r.family_id) famPendingMap[r.family_id] = Math.max(famPendingMap[r.family_id] || 0, cnt);
         }
 
         // Group by family_id
@@ -1868,7 +1880,7 @@ router.get('/print-queue', async (req, res) => {
 
         // Individual vouchers
         for (const slip of soloSlips) {
-            const pCount = (slip.family_id ? famPendingMap[slip.family_id] : stuPendingMap[slip.student_id]) || 1;
+            const pCount = stuPendingMap[slip.student_id] || 0;
             vouchers.push({
                 voucher_type: 'individual',
                 primary: slip,
@@ -1883,19 +1895,7 @@ router.get('/print-queue', async (req, res) => {
             });
         }
 
-        // Helper to determine class seniority/rank (highest class first)
-        const getClassRank = (className, classId) => {
-            if (!className) return typeof classId === 'number' ? classId : 0;
-            const name = className.toString().trim().toLowerCase();
-            const numMatch = name.match(/\b(\d+)(?:st|nd|rd|th)?\b/) || name.match(/(\d+)/);
-            if (numMatch) {
-                return parseInt(numMatch[1], 10);
-            }
-            if (name.includes('prep') || name.includes('kg') || name.includes('kindergarten')) return 0;
-            if (name.includes('nursery')) return -1;
-            if (name.includes('reception') || name.includes('play') || name.includes('pg') || name.includes('daycare') || name.includes('montessori')) return -2;
-            return typeof classId === 'number' ? classId : 0;
-        };
+        const getClassRank = (className, classId) => getClassSeniorityRank(className, classId);
 
         const compareSections = (secA, secB) => {
             const sA = (secA || '').toString().trim().toLowerCase();
@@ -1905,6 +1905,25 @@ router.get('/print-queue', async (req, res) => {
             if (!sB) return -1;
             return sA.localeCompare(sB, undefined, { sensitivity: 'base' });
         };
+
+        // Family members in one query (same ANY($1) pattern as the slips list endpoint)
+        const familyIds = Object.keys(familyMap);
+        const membersMap = {};
+        if (familyIds.length > 0) {
+            const membersResult = await pool.query(
+                `SELECT s.student_id, s.first_name, s.last_name, s.father_name, s.family_id, s.status,
+                        c.class_name, c.class_id, sec.section_name
+                 FROM students s
+                 LEFT JOIN classes c ON s.class_id = c.class_id
+                 LEFT JOIN sections sec ON s.section_id = sec.section_id
+                 WHERE s.family_id = ANY($1) AND s.status = 'Active'`,
+                [familyIds]
+            );
+            for (const m of membersResult.rows) {
+                if (!membersMap[m.family_id]) membersMap[m.family_id] = [];
+                membersMap[m.family_id].push(m);
+            }
+        }
 
         // Family vouchers primary = student in highest class, then earlier section
         for (const [fid, slips] of Object.entries(familyMap)) {
@@ -1921,18 +1940,7 @@ router.get('/print-queue', async (req, res) => {
             let primary = slips[0];
             const siblings = slips.slice(1);
 
-            // Fetch all active family members for family vouchers so the print shows all students
-            const membersResult = await pool.query(
-                `SELECT s.student_id, s.first_name, s.last_name, s.father_name, s.family_id, s.status,
-                        c.class_name, c.class_id, sec.section_name
-                 FROM students s
-                 LEFT JOIN classes c ON s.class_id = c.class_id
-                 LEFT JOIN sections sec ON s.section_id = sec.section_id
-                 WHERE s.family_id = $1 AND s.status = 'Active'`,
-                [fid]
-            );
-
-            const sortedMembers = (membersResult.rows || []).sort((a, b) => {
+            const sortedMembers = (membersMap[fid] || []).sort((a, b) => {
                 const rankA = getClassRank(a.class_name, a.class_id);
                 const rankB = getClassRank(b.class_name, b.class_id);
                 if (rankA !== rankB) return rankB - rankA;
@@ -1956,7 +1964,7 @@ router.get('/print-queue', async (req, res) => {
                 };
             }
 
-            const pCount = famPendingMap[fid] || 1;
+            const pCount = famPendingMap[fid] || 0;
             vouchers.push({
                 voucher_type: 'family',
                 family_id: fid,
@@ -1999,28 +2007,18 @@ router.get('/print-queue', async (req, res) => {
             }
         }
 
-        // Sort: 1) Highest Class First -> 2) Section Alphabetical (A-Z, Blue/Green/Red) -> 3) Unprinted First -> 4) Name Alphabetical
+        // Sort: highest class → section A–Z → name (same order as collect)
         filteredVouchers.sort((a, b) => {
             const rankA = getClassRank(a.primary.class_name, a.primary.c_class_id || a.primary.class_id);
             const rankB = getClassRank(b.primary.class_name, b.primary.c_class_id || b.primary.class_id);
             if (rankA !== rankB) return rankB - rankA;
 
-            const clsA = (a.primary.class_name || '').trim().toLowerCase();
-            const clsB = (b.primary.class_name || '').trim().toLowerCase();
-            if (clsA !== clsB) {
-                const clsComp = clsA.localeCompare(clsB);
-                if (clsComp !== 0) return clsComp;
-            }
-
             const secComp = compareSections(a.primary.section_name, b.primary.section_name);
             if (secComp !== 0) return secComp;
 
-            if (!a.is_printed && b.is_printed) return -1;
-            if (a.is_printed && !b.is_printed) return 1;
-
             const nameA = `${a.primary.first_name || ''} ${a.primary.last_name || ''}`.trim().toLowerCase();
             const nameB = `${b.primary.first_name || ''} ${b.primary.last_name || ''}`.trim().toLowerCase();
-            return nameA.localeCompare(nameB);
+            return nameA.localeCompare(nameB, undefined, { sensitivity: 'base' });
         });
 
         res.json({

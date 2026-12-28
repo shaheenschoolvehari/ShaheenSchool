@@ -7,33 +7,55 @@ const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
 
 const CLASS_SENIORITY_ORDER = `
     CASE
-        WHEN c.class_name ~ '^[0-9]+' THEN CAST(SUBSTRING(c.class_name FROM '^[0-9]+') AS INTEGER)
-        WHEN c.class_name ILIKE '%Class 10%' OR c.class_name ILIKE '%10%' THEN 10
-        WHEN c.class_name ILIKE '%Class 9%' OR c.class_name ILIKE '%9%' THEN 9
-        WHEN c.class_name ILIKE '%Class 8%' OR c.class_name ILIKE '%8%' THEN 8
-        WHEN c.class_name ILIKE '%Class 7%' OR c.class_name ILIKE '%7%' THEN 7
-        WHEN c.class_name ILIKE '%Class 6%' OR c.class_name ILIKE '%6%' THEN 6
-        WHEN c.class_name ILIKE '%Class 5%' OR c.class_name ILIKE '%5%' THEN 5
-        WHEN c.class_name ILIKE '%Class 4%' OR c.class_name ILIKE '%4%' THEN 4
-        WHEN c.class_name ILIKE '%Class 3%' OR c.class_name ILIKE '%3%' THEN 3
-        WHEN c.class_name ILIKE '%Class 2%' OR c.class_name ILIKE '%2%' THEN 2
-        WHEN c.class_name ILIKE '%Class 1%' OR c.class_name ILIKE '%1%' THEN 1
-        WHEN c.class_name ILIKE '%Prep%' OR c.class_name ILIKE '%KG%' THEN 0
         WHEN c.class_name ILIKE '%Nursery%' THEN -1
         WHEN c.class_name ILIKE '%Reception%' OR c.class_name ILIKE '%Play%' THEN -2
-        ELSE COALESCE(c.class_id, 0)
+        WHEN c.class_name ILIKE '%Prep%' OR c.class_name ILIKE '%KG%' OR c.class_name ILIKE '%Kindergarten%' THEN 0
+        WHEN c.class_name ~ '^[0-9]+' THEN CAST(SUBSTRING(c.class_name FROM '^[0-9]+') AS INTEGER)
+        WHEN c.class_name ~* '(^|[^0-9])12([^0-9]|$)' THEN 12
+        WHEN c.class_name ~* '(^|[^0-9])11([^0-9]|$)' THEN 11
+        WHEN c.class_name ~* '(^|[^0-9])10([^0-9]|$)' THEN 10
+        WHEN c.class_name ~* '(^|[^0-9])9([^0-9]|$)' THEN 9
+        WHEN c.class_name ~* '(^|[^0-9])8([^0-9]|$)' THEN 8
+        WHEN c.class_name ~* '(^|[^0-9])7([^0-9]|$)' THEN 7
+        WHEN c.class_name ~* '(^|[^0-9])6([^0-9]|$)' THEN 6
+        WHEN c.class_name ~* '(^|[^0-9])5([^0-9]|$)' THEN 5
+        WHEN c.class_name ~* '(^|[^0-9])4([^0-9]|$)' THEN 4
+        WHEN c.class_name ~* '(^|[^0-9])3([^0-9]|$)' THEN 3
+        WHEN c.class_name ~* '(^|[^0-9])2([^0-9]|$)' THEN 2
+        WHEN c.class_name ~* '(^|[^0-9])1([^0-9]|$)' THEN 1
+        ELSE -50
     END DESC, c.class_id DESC, s.first_name ASC
 `;
 
 function getClassSeniorityRank(className, classId = 0) {
-    if (!className) return typeof classId === 'number' ? classId : 0;
+    if (!className) return -50;
     const name = String(className).trim().toLowerCase();
-    const numMatch = name.match(/^\s*(\d+)/) || name.match(/\b(\d+)(?:st|nd|rd|th)?\b/) || name.match(/(\d+)/);
-    if (numMatch) return parseInt(numMatch[1], 10);
-    if (name.includes('prep') || name.includes('kg') || name.includes('kindergarten')) return 0;
+
+    // Preschool before digits so "Prep 1" / "KG-2" do not rank as Class 1 / 2
     if (name.includes('nursery')) return -1;
     if (name.includes('reception') || name.includes('play') || name.includes('pg') || name.includes('daycare') || name.includes('montessori')) return -2;
-    return typeof classId === 'number' ? classId : 0;
+    if (name.includes('prep') || name.includes('kg') || name.includes('kindergarten') || name.includes('pre-primary')) return 0;
+
+    const twoDigit = name.match(/\b(1[0-2])(?:st|nd|rd|th)?\b/);
+    if (twoDigit) return parseInt(twoDigit[1], 10);
+
+    const oneDigit = name.match(/\b(\d+)(?:st|nd|rd|th)?\b/) || name.match(/(\d+)/);
+    if (oneDigit) return parseInt(oneDigit[1], 10);
+
+    if (/\bxii\b/.test(name)) return 12;
+    if (/\bxi\b/.test(name)) return 11;
+    if (/\bx\b/.test(name)) return 10;
+    if (/\bix\b/.test(name)) return 9;
+    if (/\bviii\b/.test(name)) return 8;
+    if (/\bvii\b/.test(name)) return 7;
+    if (/\bvi\b/.test(name)) return 6;
+    if (/\bv\b/.test(name)) return 5;
+    if (/\biv\b/.test(name)) return 4;
+    if (/\biii\b/.test(name)) return 3;
+    if (/\bii\b/.test(name)) return 2;
+    if (/\bi\b/.test(name)) return 1;
+
+    return -50;
 }
 
 function isTuitionHeadName(headName) {
