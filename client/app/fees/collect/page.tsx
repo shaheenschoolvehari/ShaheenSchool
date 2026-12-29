@@ -493,9 +493,6 @@ export default function CollectFeePage() {
                     });
                 }
 
-                const currentMonthNum = (new Date().getMonth() + 1).toString();
-                let initialMonth = currentMonthNum;
-
                 // Check URL params for search queries or month
                 if (typeof window !== 'undefined') {
                     const urlParams = new URLSearchParams(window.location.search);
@@ -505,10 +502,9 @@ export default function CollectFeePage() {
                     }
                     const urlMonth = urlParams.get('month');
                     if (urlMonth) {
-                        initialMonth = urlMonth;
+                        setSelectedMonth(urlMonth);
                     }
                 }
-                setSelectedMonth(initialMonth);
             } catch (err) {
                 console.error('Error initializing collect page:', err);
             }
@@ -529,9 +525,19 @@ export default function CollectFeePage() {
                 if (data && Array.isArray(data.months)) {
                     setAvailableMonths(data.months);
                     if (data.months.length > 0) {
+                        const latestGenerated = [...data.months].sort((a: any, b: any) => {
+                            const ta = a.last_generated ? new Date(a.last_generated).getTime() : 0;
+                            const tb = b.last_generated ? new Date(b.last_generated).getTime() : 0;
+                            if (ta !== tb) return ta - tb;
+                            return ((a.year || 0) - (b.year || 0)) || ((a.months?.[0] || 0) - (b.months?.[0] || 0));
+                        });
+                        const autoValue = latestGenerated[latestGenerated.length - 1].value;
                         setSelectedMonth(prev => {
-                            if (prev === 'all' || data.months.some((m: any) => m.value === prev)) return prev;
-                            return data.months[data.months.length - 1].value;
+                            const urlMonth = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('month') : null;
+                            if (urlMonth === 'all') return 'all';
+                            if (urlMonth && data.months.some((m: any) => m.value === urlMonth)) return urlMonth;
+                            if (prev === 'all') return prev;
+                            return autoValue;
                         });
                     }
                 }

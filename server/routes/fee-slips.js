@@ -968,7 +968,8 @@ router.get('/available-months', async (req, res) => {
     try {
         const { year, class_id, academic_year_id } = req.query;
         const activeYear = await getActiveAcademicYear(pool);
-        let query = 'SELECT DISTINCT COALESCE(months_list, ARRAY[month]) AS months_array, year FROM monthly_fee_slips WHERE 1=1';
+        let query = `SELECT COALESCE(months_list, ARRAY[month]) AS months_array, year, MAX(generated_at) AS last_generated
+                     FROM monthly_fee_slips WHERE 1=1`;
         let params = [];
         if (year) {
             params.push(year);
@@ -985,6 +986,7 @@ router.get('/available-months', async (req, res) => {
             params.push(activeYear.id);
             query += ` AND (academic_year_id = $${params.length} OR academic_year_id IS NULL)`;
         }
+        query += ` GROUP BY COALESCE(months_list, ARRAY[month]), year`;
         const result = await pool.query(query, params);
 
         const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -995,7 +997,7 @@ router.get('/available-months', async (req, res) => {
             let lbl = arr.length === 1
                 ? MONTH_NAMES[arr[0] - 1]
                 : `${MONTH_NAMES[arr[0] - 1]} - ${MONTH_NAMES[arr[arr.length - 1] - 1]}`;
-            return { value: val, label: lbl, months: arr, year: r.year };
+            return { value: val, label: lbl, months: arr, year: r.year, last_generated: r.last_generated };
         });
 
         data.sort((a, b) => ((a.year || 0) - (b.year || 0)) || (a.months[0] - b.months[0]));
