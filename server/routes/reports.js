@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
-const { getClassSeniorityRank } = require('../utils/feeBillingHelpers');
+const { getClassSeniorityRank, pktDateStr, pktYearMonth } = require('../utils/feeBillingHelpers');
 
 // ─── 1. Student Report (class, section, status & academic year wise) ─────────
 router.get('/students', async (req, res) => {
@@ -1131,8 +1131,9 @@ router.get('/family-fee', async (req, res) => {
         };
 
         // ── Daily & Weekly Timeline Trend Generation ──
-        const targetYear = yearNum || (processedSlips[0]?.year) || new Date().getFullYear();
-        const primaryMonth = monthArr[0] || (processedSlips[0]?.month) || (new Date().getMonth() + 1);
+        const pkNow = pktYearMonth();
+        const targetYear = yearNum || (processedSlips[0]?.year) || pkNow.year;
+        const primaryMonth = monthArr[0] || (processedSlips[0]?.month) || pkNow.month;
         const daysInMonth = new Date(targetYear, primaryMonth, 0).getDate();
         const defaultStart = `${targetYear}-${String(primaryMonth).padStart(2, '0')}-01`;
         const defaultEnd = `${targetYear}-${String(primaryMonth).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
@@ -1234,20 +1235,32 @@ router.get('/family-fee', async (req, res) => {
 // ─── 7. Admission Fee Report ────────────────────────────────────────────────
 router.get('/admission-fee', async (req, res) => {
     try {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
         const { from_date, to_date, status, academic_year_id } = req.query;
 
         let query = `
             SELECT
-                afl.ledger_id as ledger_id,
+                afl.ledger_id AS ledger_id,
                 afl.student_id,
                 afl.total_amount,
                 afl.paid_amount,
-                (afl.total_amount - afl.paid_amount - COALESCE(afl.discount_amount, 0)) AS remaining_amount,
+                GREATEST(0, afl.total_amount - afl.paid_amount - COALESCE(afl.discount_amount, 0)) AS remaining_amount,
                 COALESCE(afl.discount_amount, 0) AS discount_amount,
                 afl.status,
+                COALESCE(afl.annual_total, 0) AS annual_total,
+                COALESCE(afl.annual_paid, 0) AS annual_paid,
+                COALESCE(afl.annual_discount, 0) AS annual_discount,
+                GREATEST(0, COALESCE(afl.annual_total, 0) - COALESCE(afl.annual_paid, 0) - COALESCE(afl.annual_discount, 0)) AS annual_remaining,
+                COALESCE(afl.annual_status, 'paid') AS annual_status,
+                afl.annual_billed_slip_id,
+                mfs_ann.month AS annual_slip_month,
+                mfs_ann.year AS annual_slip_year,
                 afl.academic_year_id,
                 s.admission_no,
-                CONCAT(s.first_name, ' ', s.last_name) AS student_name,      
+                s.family_id,
+                CONCAT(s.first_name, ' ', s.last_name) AS student_name,
+                s.father_name,
+                COALESCE(NULLIF(s.father_phone, ''), s.student_mobile, '') AS contact_no,
                 s.admission_date,
                 c.class_name,
                 sec.section_name
@@ -1255,6 +1268,7 @@ router.get('/admission-fee', async (req, res) => {
             JOIN students s ON afl.student_id = s.student_id
             LEFT JOIN classes c ON s.class_id = c.class_id
             LEFT JOIN sections sec ON s.section_id = sec.section_id
+            LEFT JOIN monthly_fee_slips mfs_ann ON mfs_ann.slip_id = afl.annual_billed_slip_id
             WHERE 1=1
         `;
         const params = [];
@@ -1262,52 +1276,155 @@ router.get('/admission-fee', async (req, res) => {
 
         if (from_date) { query += ` AND s.admission_date::date >= $${idx++}::date`; params.push(from_date); }
         if (to_date)   { query += ` AND s.admission_date::date <= $${idx++}::date`; params.push(to_date); }
-        if (status)    { query += ` AND LOWER(COALESCE(afl.status, '')) = LOWER($${idx++})`; params.push(status); }
+        if (status) {
+            const stLow = String(status).trim().toLowerCase();
+            if (stLow === 'paid') {
+                query += ` AND LOWER(COALESCE(afl.status, '')) = 'paid' AND LOWER(COALESCE(afl.annual_status, 'paid')) = 'paid'`;
+            } else if (stLow === 'unpaid') {
+                query += ` AND (LOWER(COALESCE(afl.status, '')) = 'unpaid' OR LOWER(COALESCE(afl.annual_status, 'paid')) = 'unpaid')`;
+            } else if (stLow === 'partial') {
+                query += ` AND (LOWER(COALESCE(afl.status, '')) = 'partial' OR LOWER(COALESCE(afl.annual_status, 'paid')) = 'partial' OR ((afl.paid_amount > 0 OR COALESCE(afl.annual_paid, 0) > 0) AND (GREATEST(0, afl.total_amount - afl.paid_amount - COALESCE(afl.discount_amount, 0)) + GREATEST(0, COALESCE(afl.annual_total, 0) - COALESCE(afl.annual_paid, 0) - COALESCE(afl.annual_discount, 0))) > 0))`;
+            } else {
+                query += ` AND LOWER(COALESCE(afl.status, '')) = LOWER($${idx++})`;
+                params.push(status);
+            }
+        }
         if (academic_year_id && academic_year_id !== 'all') {
             query += ` AND (afl.academic_year_id = $${idx++} OR afl.academic_year_id IS NULL)`;
             params.push(parseInt(academic_year_id, 10));
         }
 
-        query += ` ORDER BY s.admission_date DESC`;
+        query += ` ORDER BY s.admission_date DESC, afl.ledger_id DESC`;
 
         const result = await pool.query(query, params);
-        
-        // Month Summary
+        const rows = result.rows;
+
+        // Fetch linked pending next-month schedules & admission-month/annual slips
+        let scheduledAdjustments = [];
+        let monthlySlips = [];
+        if (rows.length > 0) {
+            const stuIds = [...new Set(rows.map(r => r.student_id).filter(Boolean))];
+            const famIds = [...new Set(rows.map(r => r.family_id).filter(Boolean))];
+            const [schedRes, msRes] = await Promise.all([
+                pool.query(`
+                    SELECT pfa.adjustment_id, pfa.family_id, pfa.student_id, pfa.head_name, pfa.amount,
+                           pfa.target_month, pfa.target_year, pfa.reason
+                    FROM pending_family_adjustments pfa
+                    WHERE pfa.status = 'pending'
+                      AND (
+                          pfa.student_id = ANY($1::int[])
+                          OR ($2::varchar[] IS NOT NULL AND cardinality($2::varchar[]) > 0 AND pfa.family_id = ANY($2::varchar[]))
+                      )
+                    ORDER BY pfa.target_year ASC NULLS LAST, pfa.target_month ASC NULLS LAST, pfa.adjustment_id ASC
+                `, [stuIds, famIds]),
+                pool.query(`
+                    SELECT mfs.slip_id, mfs.student_id, mfs.family_id, mfs.month, mfs.year, mfs.academic_year_id,
+                           mfs.total_amount, mfs.paid_amount, mfs.status, mfs.generation_source
+                    FROM monthly_fee_slips mfs
+                    WHERE mfs.student_id = ANY($1::int[])
+                       OR ($2::varchar[] IS NOT NULL AND cardinality($2::varchar[]) > 0 AND mfs.family_id = ANY($2::varchar[]))
+                    ORDER BY mfs.year DESC, mfs.month DESC, mfs.slip_id DESC
+                `, [stuIds, famIds])
+            ]);
+            scheduledAdjustments = schedRes.rows;
+            monthlySlips = msRes.rows;
+        }
+
         const monthlySummary = {};
-        result.rows.forEach(r => {
-            if (!r.admission_date) return;
-            const dateObj = new Date(r.admission_date);
-            const monthKey = `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}`; // YYYY-MM
-            
-            if (!monthlySummary[monthKey]) {
-                monthlySummary[monthKey] = {
-                    month: monthKey,
-                    admissions: 0,
-                    total_amount: 0,
-                    paid_amount: 0,
-                    discount_amount: 0,
-                    remaining_amount: 0
-                };
+        const enrichedRows = rows.map(r => {
+            const admBilled = parseFloat(r.total_amount) || 0;
+            const admPaid = parseFloat(r.paid_amount) || 0;
+            const admDisc = parseFloat(r.discount_amount) || 0;
+            const admRem = parseFloat(r.remaining_amount) || 0;
+
+            const annBilled = parseFloat(r.annual_total) || 0;
+            const annPaid = parseFloat(r.annual_paid) || 0;
+            const annDisc = parseFloat(r.annual_discount) || 0;
+            const annRem = parseFloat(r.annual_remaining) || 0;
+
+            const combinedBilled = admBilled + annBilled;
+            const combinedCollected = admPaid + annPaid;
+            const combinedDiscount = admDisc + annDisc;
+            const combinedRemaining = admRem + annRem;
+            const combinedStatus = combinedBilled <= 0
+                ? 'paid'
+                : (combinedRemaining <= 0 ? 'paid' : (combinedCollected > 0 || combinedDiscount > 0 ? 'partial' : 'unpaid'));
+
+            const schedItems = scheduledAdjustments.filter(a =>
+                Number(a.student_id) === Number(r.student_id) ||
+                (r.family_id && a.family_id && a.family_id === r.family_id)
+            );
+            const scheduledTotal = schedItems.reduce((s, a) => s + (parseFloat(a.amount) || 0), 0);
+
+            const matchedSlips = monthlySlips.filter(ms =>
+                (!r.academic_year_id || !ms.academic_year_id || Number(ms.academic_year_id) === Number(r.academic_year_id)) &&
+                (Number(ms.student_id) === Number(r.student_id) || (r.family_id && ms.family_id && ms.family_id === r.family_id))
+            );
+            const admSlips = matchedSlips.filter(ms => ms.generation_source === 'admission');
+            const latestSlip = matchedSlips[0] || null;
+
+            if (r.admission_date) {
+                const { year: pkY, month: pkM } = pktYearMonth(r.admission_date);
+                const monthKey = `${pkY}-${String(pkM).padStart(2, '0')}`;
+                if (!monthlySummary[monthKey]) {
+                    monthlySummary[monthKey] = {
+                        month: monthKey,
+                        admissions: 0,
+                        adm_billed: 0, adm_collected: 0, adm_pending: 0,
+                        annual_billed: 0, annual_collected: 0, annual_pending: 0,
+                        total_amount: 0,
+                        paid_amount: 0,
+                        discount_amount: 0,
+                        remaining_amount: 0
+                    };
+                }
+                const ms = monthlySummary[monthKey];
+                ms.admissions++;
+                ms.adm_billed += admBilled; ms.adm_collected += admPaid; ms.adm_pending += admRem;
+                ms.annual_billed += annBilled; ms.annual_collected += annPaid; ms.annual_pending += annRem;
+                ms.total_amount += combinedBilled;
+                ms.paid_amount += combinedCollected;
+                ms.discount_amount += combinedDiscount;
+                ms.remaining_amount += combinedRemaining;
             }
-            monthlySummary[monthKey].admissions++;
-            monthlySummary[monthKey].total_amount += parseFloat(r.total_amount) || 0;
-            monthlySummary[monthKey].paid_amount += parseFloat(r.paid_amount) || 0;
-            monthlySummary[monthKey].discount_amount += parseFloat(r.discount_amount) || 0;
-            monthlySummary[monthKey].remaining_amount += parseFloat(r.remaining_amount) || 0;
+
+            return {
+                ...r,
+                admission_date_pkt: r.admission_date ? pktDateStr(r.admission_date) : null,
+                combined_billed: combinedBilled,
+                combined_collected: combinedCollected,
+                combined_discount: combinedDiscount,
+                combined_remaining: combinedRemaining,
+                combined_status: combinedStatus,
+                pending_adjustments: schedItems,
+                scheduled_next_total: scheduledTotal,
+                latest_monthly_slip: latestSlip,
+                admission_slips_count: admSlips.length
+            };
         });
 
-        const monthlyStats = Object.values(monthlySummary).sort((a,b) => b.month.localeCompare(a.month));
+        const monthlyStats = Object.values(monthlySummary).sort((a, b) => b.month.localeCompare(a.month));
+        const sumCol = (fn) => enrichedRows.reduce((sum, r) => sum + fn(r), 0);
 
-        // Grand Totals
         const summary = {
-            total_admissions: result.rows.length,
-            total_billed: result.rows.reduce((sum, r) => sum + parseFloat(r.total_amount || 0), 0),
-            total_collected: result.rows.reduce((sum, r) => sum + parseFloat(r.paid_amount || 0), 0),
-            total_discount: result.rows.reduce((sum, r) => sum + parseFloat(r.discount_amount || 0), 0),
-            total_pending: result.rows.reduce((sum, r) => sum + parseFloat(r.remaining_amount || 0), 0)
+            total_admissions: enrichedRows.length,
+            adm_billed: sumCol(r => parseFloat(r.total_amount) || 0),
+            adm_collected: sumCol(r => parseFloat(r.paid_amount) || 0),
+            adm_discount: sumCol(r => parseFloat(r.discount_amount) || 0),
+            adm_pending: sumCol(r => parseFloat(r.remaining_amount) || 0),
+            annual_billed: sumCol(r => parseFloat(r.annual_total) || 0),
+            annual_collected: sumCol(r => parseFloat(r.annual_paid) || 0),
+            annual_discount: sumCol(r => parseFloat(r.annual_discount) || 0),
+            annual_pending: sumCol(r => parseFloat(r.annual_remaining) || 0),
+            annual_transferred: sumCol(r => r.annual_billed_slip_id ? (parseFloat(r.annual_total) || 0) : 0),
+            scheduled_next_total: sumCol(r => parseFloat(r.scheduled_next_total) || 0),
+            total_billed: sumCol(r => r.combined_billed),
+            total_collected: sumCol(r => r.combined_collected),
+            total_discount: sumCol(r => r.combined_discount),
+            total_pending: sumCol(r => r.combined_remaining)
         };
 
-        res.json({ admission_fees: result.rows, monthlyStats, summary });
+        res.json({ admission_fees: enrichedRows, monthlyStats, summary });
     } catch (err) {
         console.error(err.message);
         res.status(500).json({ error: err.message });
@@ -1831,7 +1948,7 @@ router.get('/defaulters', async (req, res) => {
                 covered_students: members,
                 pending_months: pendingMonths,
                 pending_months_count: pendingMonths.length,
-                due_date: latest.due_date ? new Date(latest.due_date).toISOString().slice(0, 10) : null,
+                due_date: latest.due_date ? pktDateStr(latest.due_date) : null,
                 last_payment_date: lastPaymentDate,
                 tuition_due: tuitionDue,
                 prev_balance_due: prevBalanceDue,
