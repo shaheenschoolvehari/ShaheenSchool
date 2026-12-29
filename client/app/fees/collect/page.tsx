@@ -551,11 +551,11 @@ export default function CollectFeePage() {
             .catch(() => setClassAvailableMonths([]));
     }, [selectedClass, year, selectedAcademicYear, activeYear]);
 
-    const latestGeneratedPeriod = useMemo(() => {
+    const latestGeneratedPeriod = useMemo<{ year: number; month: number } | null>(() => {
         const sourceList = (selectedClass && classAvailableMonths.length > 0) ? classAvailableMonths : availableMonths;
         if (!sourceList || sourceList.length === 0) return null;
         let best: { year: number; month: number } | null = null;
-        sourceList.forEach(item => {
+        for (const item of sourceList) {
             const itemYear = item.year || parseInt(year, 10) || 0;
             const itemMaxMonth = item.months && item.months.length > 0
                 ? Math.max(...item.months)
@@ -563,7 +563,7 @@ export default function CollectFeePage() {
             if (!best || itemYear > best.year || (itemYear === best.year && itemMaxMonth > best.month)) {
                 best = { year: itemYear, month: itemMaxMonth };
             }
-        });
+        }
         return best;
     }, [availableMonths, classAvailableMonths, selectedClass, year]);
 

@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
 import JSZip from 'jszip';
 
@@ -1196,7 +1196,7 @@ export default function DefaultersReportPage() {
                                     {filteredDefaulters.flatMap((d, idx) => {
                                         const currClass = getFamilyClassGroup(d);
                                         const prevClass = idx > 0 ? getFamilyClassGroup(filteredDefaulters[idx - 1]) : null;
-                                        const rowsOut: React.ReactNode[] = [];
+                                        const rowsOut: ReactNode[] = [];
                                         if (sortBy === 'class_desc' && (idx === 0 || currClass !== prevClass)) {
                                             const cnt = familyClassCounts.get(currClass) || 0;
                                             rowsOut.push(
@@ -1310,7 +1310,7 @@ export default function DefaultersReportPage() {
                                     {filteredStudents.flatMap((r, idx) => {
                                         const currClass = (r.class_name || 'Other').trim();
                                         const prevClass = idx > 0 ? (filteredStudents[idx - 1].class_name || 'Other').trim() : null;
-                                        const rowsOut: React.ReactNode[] = [];
+                                        const rowsOut: ReactNode[] = [];
                                         if (sortBy === 'class_desc' && (idx === 0 || currClass !== prevClass)) {
                                             const cnt = studentClassCounts.get(currClass) || 0;
                                             rowsOut.push(
