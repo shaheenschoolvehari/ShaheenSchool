@@ -3634,7 +3634,16 @@ router.get('/family-summary/:student_id', async (req, res) => {
             const paidAmount = Number(row.paid_amount || 0);
             const advAdjusted = Number(row.advance_adjusted || 0);
             const advSurplus = Number(row.advance_surplus || 0);
-            const studentStatus = billedAmount <= 0 ? 'satteled' : (advSurplus > 0 ? 'advanced' : (paidAmount >= billedAmount ? 'paid' : ((paidAmount > 0 || advAdjusted > 0) ? 'partial' : 'unpaid')));
+            const dbStatus = (row.status || '').trim().toLowerCase();
+            const isPaidByAdvance = advAdjusted > 0 && billedAmount <= paidAmount;
+            const isSettledStudent = !isPaidByAdvance && billedAmount <= 0 && (isTrusted || ['satteled', 'settled'].includes(dbStatus));
+            const studentStatus = isSettledStudent
+                ? 'satteled'
+                : (advSurplus > 0
+                    ? 'advanced'
+                    : ((paidAmount >= billedAmount || isPaidByAdvance)
+                        ? 'paid'
+                        : ((paidAmount > 0 || advAdjusted > 0) ? 'partial' : 'unpaid')));
 
             summary[myKey].family_total_billed += billedAmount;
             summary[myKey].family_total_paid += paidAmount;
@@ -3670,8 +3679,13 @@ router.get('/family-summary/:student_id', async (req, res) => {
         });
 
         slips.forEach((m, idx) => {
+            const allStudentsSettled = m.students.length > 0 && m.students.every(st => st.status === 'satteled');
             if (m.family_total_billed <= 0) {
-                m.status = 'satteled';
+                if (m.advance_adjusted > 0 || (!isFamilyAllTrusted && !allStudentsSettled)) {
+                    m.status = 'paid';
+                } else {
+                    m.status = 'satteled';
+                }
             } else if (m.advance_surplus > 0 || (m.family_total_paid >= m.family_total_billed && family_advance_balance > 0 && idx === 0)) {
                 m.status = 'advanced';
             } else if (m.family_total_paid >= m.family_total_billed) {
