@@ -3,10 +3,89 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
+import { notify } from "@/app/utils/notify";
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function getPktTodayStr(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function getPktYearMonth(): { year: number; month: number; day: number } {
+  const [y, m, d] = getPktTodayStr().split("-").map(Number);
+  return { year: y, month: m, day: d };
+}
+
+interface PendingAdjustment {
+  adjustment_id: number;
+  head_id?: number | null;
+  head_name: string;
+  amount: number;
+  reason?: string | null;
+  target_month?: number | null;
+  target_year?: number | null;
+  target_first_name?: string | null;
+  target_last_name?: string | null;
+}
+
+interface MonthlySlipSummary {
+  slip_id: number;
+  month: number;
+  year: number;
+  total_amount: number;
+  paid_amount: number;
+  status: string;
+  is_family_slip?: boolean;
+  academic_year_id?: number | null;
+}
+
+interface AdmissionPayment {
+  payment_id: number;
+  amount_paid: number;
+  discount_amount: number;
+  annual_amount_paid?: number;
+  annual_discount_amount?: number;
+  payment_date: string;
+  payment_method: string;
+  received_by?: string;
+  reference_no?: string;
+  notes?: string;
+}
+
+interface FeeHeadOption {
+  head_id: number;
+  head_name: string;
+  head_type?: string;
+  default_amount?: number;
+}
+
+interface SameMonthRow {
+  head_id: string;
+  custom_head_name: string;
+  billed_amount: string;
+  received_amount: string;
+  note: string;
+}
+
+interface NextMonthRow {
+  head_id: string;
+  custom_head_name: string;
+  amount: string;
+  target_month: number;
+  target_year: number;
+  note: string;
+}
 
 interface Ledger {
   ledger_id: number;
   student_id: number;
+  family_id?: string | null;
+  family_members_count?: number;
   first_name: string;
   last_name: string;
   admission_no: string;
@@ -32,6 +111,8 @@ interface Ledger {
   annual_slip_month?: number | null;
   annual_slip_year?: number | null;
   annual_slip_status?: string | null;
+  pending_adjustments?: PendingAdjustment[];
+  monthly_slips?: MonthlySlipSummary[];
   admission_date: string;
   last_payment_date?: string | null;
   last_payment_id?: number | null;
@@ -103,7 +184,7 @@ export default function AdmissionFeePage() {
     received_by: "",
     reference_no: "",
     notes: "",
-    payment_date: new Date().toISOString().split("T")[0],
+    payment_date: getPktTodayStr(),
     discount_amount: "",
     annual_amount_paid: "",
     annual_discount_amount: "",
@@ -111,10 +192,16 @@ export default function AdmissionFeePage() {
   const [paying, setPaying] = useState(false);
   const [payError, setPayError] = useState("");
   const [paySuccess, setPaySuccess] = useState("");
+  const [ledgerPayments, setLedgerPayments] = useState<AdmissionPayment[]>([]);
+  const [loadingLedgerHistory, setLoadingLedgerHistory] = useState(false);
 
-  const [includeTuitionFee, setIncludeTuitionFee] = useState(false);
-  const [tuitionAmount, setTuitionAmount] = useState("");
-  const [tuitionReceived, setTuitionReceived] = useState("");
+  // Fee Heads & Admission-Time Same-Month / Next-Month Collection States (mirroring Collect page 5f788e1c)
+  const [feeHeads, setFeeHeads] = useState<FeeHeadOption[]>([]);
+  const [monthlyMode, setMonthlyMode] = useState<"none" | "same_month" | "next_month" | "both">("none");
+  const [sameTargetMonth, setSameTargetMonth] = useState<number>(() => getPktYearMonth().month);
+  const [sameTargetYear, setSameTargetYear] = useState<number>(() => getPktYearMonth().year);
+  const [sameMonthRows, setSameMonthRows] = useState<SameMonthRow[]>([]);
+  const [nextMonthRows, setNextMonthRows] = useState<NextMonthRow[]>([]);
 
   const [school, setSchool] = useState<SchoolInfo>({
     school_name: "",
@@ -140,6 +227,12 @@ export default function AdmissionFeePage() {
       if (data && data.id) {
         setActiveYear(data);
         setSelectedAcademicYear(prev => (prev === 'all' || !prev) ? data.id.toString() : prev);
+      }
+    }).catch(() => {});
+
+    fetch(`${API}/fee-heads/active`).then(r => r.json()).then(data => {
+      if (Array.isArray(data)) {
+        setFeeHeads(data);
       }
     }).catch(() => {});
 
@@ -205,8 +298,8 @@ export default function AdmissionFeePage() {
     submissionDate: string,
     prevPaid: number,
     paymentId?: number,
-    tuitionAmount: number = 0,
-    tuitionReceived: number = 0,
+    sameMonthItems: { head_name: string; billed_amount: number; received_amount: number }[] = [],
+    nextMonthItems: { head_name: string; amount: number; target_month: number; target_year: number }[] = [],
     prevDiscount: number = 0,
     annualReceivingAmt: number = 0,
     annualDiscountAmt: number = 0
@@ -234,8 +327,8 @@ export default function AdmissionFeePage() {
     const annNetBeforeCurr = Math.max(0, annTotal - annPrevPaid - annPrevDisc);
     const annRemainingAfter = Math.max(0, annNetBeforeCurr - annRecVal - annDiscVal);
 
-    const tAmt = parseFloat(tuitionAmount as any) || 0;
-    const tRec = parseFloat(tuitionReceived as any) || 0;
+    const sameMonthBilledSum = sameMonthItems.reduce((s, it) => s + (parseFloat(it.billed_amount as any) || 0), 0);
+    const sameMonthRecSum = sameMonthItems.reduce((s, it) => s + (parseFloat(it.received_amount as any) || 0), 0);
 
     const admNetPayable = Math.max(0, total - prevPaidVal - totalDiscount);
     const balance = Math.max(0, admNetPayable - recVal);
@@ -248,13 +341,12 @@ export default function AdmissionFeePage() {
           return `${parts[2]}-${parts[1]}-${parts[0]}`;
         }
         const dt = new Date(d);
-        return (
-          ("0" + dt.getDate()).slice(-2) +
-          "-" +
-          ("0" + (dt.getMonth() + 1)).slice(-2) +
-          "-" +
-          dt.getFullYear()
-        );
+        return new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Asia/Karachi",
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+        }).format(dt).replace(/\//g, "-");
       } catch {
         return String(d);
       }
@@ -304,19 +396,22 @@ export default function AdmissionFeePage() {
         <td>${fmtMoney(annTotal > 0 ? Math.max(0, annTotal - annPrevPaid - annPrevDisc - annDiscVal) : annRecVal)}</td>
       </tr>`;
     }
-    if (tAmt > 0) {
+    for (const sm of sameMonthItems) {
+      const bAmt = parseFloat(sm.billed_amount as any) || 0;
+      const rAmt = parseFloat(sm.received_amount as any) || 0;
+      if (bAmt <= 0 && rAmt <= 0) continue;
       srNo++;
       feeRows += `<tr>
         <td>${srNo}</td>
-        <td>Current Month Tuition Fee</td>
-        <td>${fmtMoney(tAmt)}</td>
+        <td>${escStr(sm.head_name || "Monthly Fee")} (This Month)</td>
+        <td>${fmtMoney(bAmt > 0 ? bAmt : rAmt)}</td>
       </tr>`;
     }
 
     const annPayableThisTime = Math.max(0, annNetBeforeCurr - annDiscVal);
-    const netTotalPayable = admNetPayable + annPayableThisTime + (tAmt > 0 ? tAmt : 0);
-    const netReceivingAmt = recVal + annRecVal + (tAmt > 0 ? tRec : 0);
-    const netBalance = balance + annRemainingAfter + (tAmt > 0 ? Math.max(0, tAmt - tRec) : 0);
+    const netTotalPayable = admNetPayable + annPayableThisTime + (sameMonthBilledSum > 0 ? sameMonthBilledSum : sameMonthRecSum);
+    const netReceivingAmt = recVal + annRecVal + sameMonthRecSum;
+    const netBalance = Math.max(0, balance + annRemainingAfter + Math.max(0, sameMonthBilledSum - sameMonthRecSum));
 
     srNo++;
     feeRows += `<tr class="subtotal-row">
@@ -334,6 +429,15 @@ export default function AdmissionFeePage() {
       <td colspan="2">Remaining Balance</td>
       <td>${fmtMoney(netBalance)}</td>
     </tr>`;
+
+    if (nextMonthItems.length > 0) {
+      const nextListText = nextMonthItems
+        .map(n => `${escStr(n.head_name)} Rs ${Number(n.amount || 0).toLocaleString("en-PK")} (${MONTHS[(n.target_month - 1) % 12]?.slice(0, 3)} ${n.target_year})`)
+        .join("; ");
+      feeRows += `<tr>
+        <td colspan="3" style="text-align:left;font-size:6.8pt;"><strong>Next Month Scheduled:</strong> ${nextListText}</td>
+      </tr>`;
+    }
 
     const phoneParts: string[] = [];
     if (school.phone_number) {
@@ -594,27 +698,109 @@ export default function AdmissionFeePage() {
     }
   };
 
-  const openPayModal = (ledger: Ledger) => {
+  const buildDefaultFeeRow = (ledger: Ledger, isNext: boolean): { same: SameMonthRow; next: NextMonthRow } => {
+    const selectableHeads = feeHeads.filter((h) => (h.head_type || "").toLowerCase() !== "prev_balance");
+    const tuitionMatch = selectableHeads.find((h) => {
+      const hn = (h.head_name || "").trim().toLowerCase();
+      return hn.includes("tuition") || hn.includes("monthly fee");
+    }) || selectableHeads[0];
+    const defaultHeadId = tuitionMatch ? String(tuitionMatch.head_id) : "custom";
+    const defaultCustom = tuitionMatch ? "" : "Tuition Fee";
+    const defaultAmt = ledger.monthly_fee
+      ? String(ledger.monthly_fee)
+      : (tuitionMatch && Number(tuitionMatch.default_amount) > 0 ? String(tuitionMatch.default_amount) : "");
+    const pk = getPktYearMonth();
+    const nextM = pk.month === 12 ? 1 : pk.month + 1;
+    const nextY = pk.month === 12 ? pk.year + 1 : pk.year;
+
+    return {
+      same: {
+        head_id: defaultHeadId,
+        custom_head_name: defaultCustom,
+        billed_amount: defaultAmt,
+        received_amount: defaultAmt,
+        note: "",
+      },
+      next: {
+        head_id: defaultHeadId,
+        custom_head_name: defaultCustom,
+        amount: isNext ? defaultAmt : "",
+        target_month: nextM,
+        target_year: nextY,
+        note: "",
+      },
+    };
+  };
+
+  const openPayModal = async (ledger: Ledger, initialMode: "none" | "same_month" | "next_month" | "both" = "none") => {
     setSelectedLedger(ledger);
     const annRem = parseFloat((ledger.annual_remaining ?? 0) as any) || 0;
     const annLockedOnSlip = Boolean(ledger.annual_billed_slip_id);
+    const pk = getPktYearMonth();
+    const defs = buildDefaultFeeRow(ledger, true);
     setPayForm({
       amount_paid: (parseFloat(ledger.remaining_amount as any) || 0).toString(),
       payment_method: "cash",
       received_by: user?.username || "",
       reference_no: "",
       notes: "",
-      payment_date: new Date().toISOString().split("T")[0],
+      payment_date: getPktTodayStr(),
       discount_amount: "0",
       annual_amount_paid: (!annLockedOnSlip && annRem > 0) ? annRem.toString() : "0",
       annual_discount_amount: "0",
     });
-    setIncludeTuitionFee(false);
-    setTuitionAmount(ledger.monthly_fee ? String(ledger.monthly_fee) : "0");
-    setTuitionReceived(ledger.monthly_fee ? String(ledger.monthly_fee) : "0");
+    setMonthlyMode(initialMode);
+    setSameTargetMonth(pk.month);
+    setSameTargetYear(pk.year);
+    setSameMonthRows([defs.same]);
+    setNextMonthRows([defs.next]);
     setPayError("");
     setPaySuccess("");
+    setLedgerPayments([]);
     setShowPayModal(true);
+
+    setLoadingLedgerHistory(true);
+    try {
+      const res = await fetch(`${API}/fee-slips/admission-fees/${ledger.ledger_id}`);
+      const d = await res.json();
+      if (d.ledger) setSelectedLedger(d.ledger);
+      setLedgerPayments(Array.isArray(d.payments) ? d.payments : []);
+    } catch {
+      setLedgerPayments([]);
+    } finally {
+      setLoadingLedgerHistory(false);
+    }
+  };
+
+  const handleCancelPendingAdjustment = async (adjustmentId: number, headName: string) => {
+    if (!window.confirm(`Cancel scheduled next-month fee "${headName}"?`)) return;
+    try {
+      const res = await fetch(`${API}/fee-slips/pending-adjustments/${adjustmentId}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to cancel scheduled fee");
+      notify.success(`Cancelled scheduled fee "${headName}".`);
+      if (selectedLedger) {
+        setSelectedLedger({
+          ...selectedLedger,
+          pending_adjustments: (selectedLedger.pending_adjustments || []).filter((a) => a.adjustment_id !== adjustmentId),
+        });
+      }
+      fetchData();
+    } catch (err: any) {
+      notify.error(err.message || "Could not cancel scheduled fee");
+    }
+  };
+
+  const resolveFeeHeadName = (headIdStr: string, customName: string): { head_id: number | null; head_name: string } => {
+    if (headIdStr === "custom") {
+      return { head_id: null, head_name: customName.trim() };
+    }
+    const idNum = parseInt(headIdStr, 10);
+    const found = feeHeads.find((h) => h.head_id === idNum);
+    return {
+      head_id: isNaN(idNum) ? null : idNum,
+      head_name: (found?.head_name || customName || "").trim(),
+    };
   };
 
   const handlePay = async (
@@ -627,11 +813,53 @@ export default function AdmissionFeePage() {
     setPayError("");
     setPaySuccess("");
     try {
+      const includeSame = monthlyMode === "same_month" || monthlyMode === "both";
+      const includeNext = monthlyMode === "next_month" || monthlyMode === "both";
+
+      const same_month_items = includeSame
+        ? sameMonthRows
+            .map((r) => {
+              const { head_id, head_name } = resolveFeeHeadName(r.head_id, r.custom_head_name);
+              return {
+                head_id,
+                head_name: head_name || "Tuition Fee",
+                billed_amount: parseFloat(r.billed_amount) || 0,
+                received_amount: parseFloat(r.received_amount) || 0,
+                note: r.note.trim() || null,
+              };
+            })
+            .filter((x) => x.billed_amount > 0 || x.received_amount > 0)
+        : [];
+
+      const next_month_items = includeNext
+        ? nextMonthRows
+            .map((r) => {
+              const { head_id, head_name } = resolveFeeHeadName(r.head_id, r.custom_head_name);
+              return {
+                head_id,
+                head_name,
+                amount: parseFloat(r.amount) || 0,
+                target_month: r.target_month,
+                target_year: r.target_year,
+                note: r.note.trim() || null,
+              };
+            })
+            .filter((x) => x.amount > 0 && x.head_name)
+        : [];
+
+      if (includeNext && next_month_items.length === 0) {
+        throw new Error("Please select a Fee Head and enter a positive Amount for Next Coming Month.");
+      }
+      if (includeSame && same_month_items.length === 0) {
+        throw new Error("Please enter a Fee Amount or Receiving Amount for Same Month.");
+      }
+
       const payload = {
         ...payForm,
-        include_tuition: includeTuitionFee,
-        tuition_amount: tuitionAmount,
-        tuition_received: tuitionReceived
+        same_month_items,
+        same_target_month: includeSame ? sameTargetMonth : null,
+        same_target_year: includeSame ? sameTargetYear : null,
+        next_month_items,
       };
       const res = await fetch(
         `${API}/fee-slips/admission-fees/${selectedLedger.ledger_id}/pay`,
@@ -652,19 +880,23 @@ export default function AdmissionFeePage() {
           payForm.payment_date,
           parseFloat(selectedLedger.paid_amount as any) || 0,
           data.payment_id || selectedLedger.ledger_id,
-          includeTuitionFee ? parseFloat(tuitionAmount) || 0 : 0,
-          includeTuitionFee ? parseFloat(tuitionReceived) || 0 : 0,
+          same_month_items.map((x) => ({ head_name: x.head_name, billed_amount: x.billed_amount, received_amount: x.received_amount })),
+          next_month_items.map((x) => ({ head_name: x.head_name, amount: x.amount, target_month: x.target_month, target_year: x.target_year })),
           parseFloat(selectedLedger.discount_amount as any) || 0,
           parseFloat(payForm.annual_amount_paid) || 0,
           parseFloat(payForm.annual_discount_amount) || 0
         );
       }
 
-      setPaySuccess(data.message);
+      setPaySuccess(
+        data.created_adjustments?.length
+          ? `${data.message} · ${data.created_adjustments.length} fee(s) scheduled for next month.`
+          : data.message
+      );
       setTimeout(() => {
         setShowPayModal(false);
         fetchData();
-      }, 1500);
+      }, 1400);
     } catch (err: any) {
       setPayError(err.message);
     } finally {
@@ -1085,6 +1317,13 @@ export default function AdmissionFeePage() {
                       </td>
                       <td className="fw-bold text-dark">
                         {parseFloat(ledger.total_amount as any) > 0 ? fmt(ledger.total_amount) : <span className="text-muted fw-normal">—</span>}
+                        {(ledger.pending_adjustments && ledger.pending_adjustments.length > 0) && (
+                          <div className="mt-1">
+                            <span className="badge bg-light text-primary border" style={{ fontSize: "0.65rem" }}>
+                              <i className="bi bi-calendar-plus me-1" />{ledger.pending_adjustments.length} next-mo queued
+                            </span>
+                          </div>
+                        )}
                       </td>
                       <td>
                         {annTotal > 0 ? (
@@ -1176,10 +1415,20 @@ export default function AdmissionFeePage() {
                           </span>
                         )}
                         {isAllCleared && (
-                          <div className="d-flex align-items-center gap-2 justify-content-end">
-                            <span className="badge rounded-pill bg-success bg-opacity-10 text-success border border-success small px-3 py-2">
+                          <div className="d-flex align-items-center gap-1 justify-content-end flex-wrap">
+                            <span className="badge rounded-pill bg-success bg-opacity-10 text-success border border-success small px-2 py-1">
                               <i className="bi bi-check2 me-1"></i>Cleared
                             </span>
+                            {hasPermission("fees", "write") && ledger.is_active_year !== false && (
+                              <button
+                                className="btn btn-sm fw-semibold"
+                                style={{ fontSize: "0.72rem", backgroundColor: "#eef2ff", color: "#4338ca", border: "1px solid #c7d2fe", borderRadius: 6 }}
+                                onClick={() => openPayModal(ledger, "same_month")}
+                                title="Collect Same-Month Fee or Schedule Next Month"
+                              >
+                                <i className="bi bi-calendar2-plus me-1"></i>Month Fee
+                              </button>
+                            )}
                             <button
                               className="btn btn-sm btn-light border"
                               title="Print Receipt"
@@ -1188,11 +1437,11 @@ export default function AdmissionFeePage() {
                                   ledger,
                                   parseFloat(ledger.paid_amount as any) || 0,
                                   parseFloat(ledger.discount_amount as any) || 0,
-                                  ledger.last_payment_date || ledger.admission_date || new Date().toISOString(),
+                                  ledger.last_payment_date || ledger.admission_date || getPktTodayStr(),
                                   0,
                                   ledger.last_payment_id || ledger.ledger_id,
-                                  0,
-                                  0,
+                                  [],
+                                  [],
                                   0,
                                   parseFloat((ledger.annual_paid ?? 0) as any) || 0,
                                   parseFloat((ledger.annual_discount ?? 0) as any) || 0
@@ -1221,7 +1470,7 @@ export default function AdmissionFeePage() {
         <>
           <div className="modal-backdrop fade show"></div>
           <div className="modal fade show d-block" tabIndex={-1}>
-            <div className="modal-dialog modal-dialog-centered">
+            <div className={`modal-dialog modal-dialog-centered ${monthlyMode !== "none" ? "modal-lg" : ""}`}>
               <div className="modal-content border-0 shadow-lg">
                 <div
                   className="modal-header text-white"
@@ -1428,49 +1677,409 @@ export default function AdmissionFeePage() {
                         )}
                       </div>
                     )}
-                    <div className="col-12 mt-3 p-3 bg-light rounded border border-info">
-                      <div className="form-check form-switch mb-3">
-                        <input
-                          className="form-check-input"
-                          type="checkbox"
-                          id="includeTuitionToggle"
-                          checked={includeTuitionFee}
-                          onChange={(e) => setIncludeTuitionFee(e.target.checked)}
-                        />
-                        <label className="form-check-label fw-bold text-primary ms-2" htmlFor="includeTuitionToggle">
-                          Receive Current Month Tuition Fee Too?
-                        </label>
+                    {/* ── Monthly / Fee Collection at Admission (Same Month vs Next Coming Month) ── */}
+                    <div className="col-12 mt-3 p-3 rounded border" style={{ background: "#f8fafc", borderColor: "#cbd5e1" }}>
+                      <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                        <div>
+                          <div className="fw-bold text-primary small">
+                            <i className="bi bi-calendar2-check-fill me-1.5"></i>Monthly / Additional Fee Collection at Admission
+                          </div>
+                          <div className="text-muted" style={{ fontSize: "0.72rem" }}>
+                            Choose whether parent pays fee in the <strong>Same Month</strong> now or schedules for <strong>Next Coming Month</strong>
+                          </div>
+                        </div>
+                        <div className="btn-group btn-group-sm" role="group">
+                          {[
+                            { id: "none", label: "Admission Only" },
+                            { id: "same_month", label: "Same Month" },
+                            { id: "next_month", label: "Next Month" },
+                            { id: "both", label: "Both" },
+                          ].map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              className={`btn ${monthlyMode === opt.id ? "btn-primary fw-bold" : "btn-outline-secondary bg-white text-dark"}`}
+                              style={{ fontSize: "0.74rem" }}
+                              onClick={() => setMonthlyMode(opt.id as any)}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                      {includeTuitionFee && (
-                        <div className="row g-3">
-                          <div className="col-md-6">
-                            <label className="form-label fw-bold small text-muted">Tuition Amount</label>
-                            <input
-                              type="number"
-                              className="form-control"
-                              onKeyDown={(e) => ["e", "E", "+", "-"].includes(e.key) && e.preventDefault()}
-                              value={tuitionAmount}
-                              onChange={(e) => setTuitionAmount(e.target.value)}
-                            />
+
+                      {/* Same Month Section */}
+                      {(monthlyMode === "same_month" || monthlyMode === "both") && (() => {
+                        const existingSameSlip = (selectedLedger.monthly_slips || []).find(
+                          (ms) => Number(ms.month) === Number(sameTargetMonth) && Number(ms.year) === Number(sameTargetYear)
+                        );
+                        return (
+                          <div className="mt-2 p-2.5 rounded bg-white border border-info-subtle">
+                            <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                              <span className="fw-bold small text-dark">
+                                <i className="bi bi-receipt me-1 text-info"></i>Same Month Collection ({MONTHS[(sameTargetMonth - 1) % 12]} {sameTargetYear})
+                              </span>
+                              <div className="d-flex align-items-center gap-1.5">
+                                <select
+                                  className="form-select form-select-sm"
+                                  style={{ width: 125, fontSize: "0.76rem" }}
+                                  value={sameTargetMonth}
+                                  onChange={(e) => setSameTargetMonth(parseInt(e.target.value, 10))}
+                                >
+                                  {MONTHS.map((mName, idx) => (
+                                    <option key={idx + 1} value={idx + 1}>{mName}</option>
+                                  ))}
+                                </select>
+                                <input
+                                  type="number"
+                                  className="form-control form-control-sm"
+                                  style={{ width: 78, fontSize: "0.76rem" }}
+                                  value={sameTargetYear}
+                                  onChange={(e) => setSameTargetYear(parseInt(e.target.value, 10) || getPktYearMonth().year)}
+                                />
+                              </div>
+                            </div>
+
+                            {existingSameSlip ? (
+                              <div className="alert py-1.5 px-2.5 mb-2 border-0" style={{ background: existingSameSlip.status === "paid" ? "#e0f2fe" : "#fef3c7", fontSize: "0.73rem" }}>
+                                <i className="bi bi-info-circle-fill me-1"></i>
+                                Monthly Slip <strong>#{existingSameSlip.slip_id}</strong> ({existingSameSlip.status.toUpperCase()}, Total: {fmt(existingSameSlip.total_amount)}, Paid: {fmt(existingSameSlip.paid_amount)}) already exists for {MONTHS[(sameTargetMonth - 1) % 12]} {sameTargetYear}.
+                                {existingSameSlip.status === "paid"
+                                  ? " Adding items here will reopen it cleanly as Partial (previous payment history stays intact)."
+                                  : " Items & payments entered below will link right into this voucher."}
+                              </div>
+                            ) : (
+                              <div className="alert alert-light py-1.5 px-2.5 mb-2 border text-muted" style={{ fontSize: "0.72rem" }}>
+                                <i className="bi bi-link-45deg me-1 text-primary"></i>
+                                Will automatically create &amp; link Monthly Voucher for {MONTHS[(sameTargetMonth - 1) % 12]} {sameTargetYear} in Collect Fee.
+                              </div>
+                            )}
+
+                            <div className="d-flex flex-column gap-2">
+                              {sameMonthRows.map((row, rIdx) => (
+                                <div key={rIdx} className="row g-2 align-items-end p-2 rounded border bg-light">
+                                  <div className="col-md-4 col-12">
+                                    <label className="form-label fw-bold text-muted mb-0" style={{ fontSize: "0.7rem" }}>Fee Head</label>
+                                    <select
+                                      className="form-select form-select-sm"
+                                      value={row.head_id}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        const matched = feeHeads.find((h) => String(h.head_id) === val);
+                                        const nextRows = [...sameMonthRows];
+                                        nextRows[rIdx] = {
+                                          ...row,
+                                          head_id: val,
+                                          billed_amount: matched && Number(matched.default_amount) > 0 ? String(matched.default_amount) : row.billed_amount,
+                                          received_amount: matched && Number(matched.default_amount) > 0 ? String(matched.default_amount) : row.received_amount,
+                                        };
+                                        setSameMonthRows(nextRows);
+                                      }}
+                                    >
+                                      {feeHeads.filter((h) => (h.head_type || "").toLowerCase() !== "prev_balance").map((h) => (
+                                        <option key={h.head_id} value={String(h.head_id)}>{h.head_name}</option>
+                                      ))}
+                                      <option value="custom">+ Custom Fee Name...</option>
+                                    </select>
+                                    {row.head_id === "custom" && (
+                                      <input
+                                        type="text"
+                                        className="form-control form-control-sm mt-1"
+                                        placeholder="Enter head name (e.g. Tuition Fee, Books)"
+                                        value={row.custom_head_name}
+                                        onChange={(e) => {
+                                          const nextRows = [...sameMonthRows];
+                                          nextRows[rIdx] = { ...row, custom_head_name: e.target.value };
+                                          setSameMonthRows(nextRows);
+                                        }}
+                                      />
+                                    )}
+                                  </div>
+                                  <div className="col-md-3 col-6">
+                                    <label className="form-label fw-bold text-muted mb-0" style={{ fontSize: "0.7rem" }}>Fee Amount (PKR)</label>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      className="form-control form-control-sm"
+                                      onKeyDown={(e) => ["e", "E", "+", "-"].includes(e.key) && e.preventDefault()}
+                                      value={row.billed_amount}
+                                      onChange={(e) => {
+                                        const nextRows = [...sameMonthRows];
+                                        nextRows[rIdx] = { ...row, billed_amount: e.target.value };
+                                        setSameMonthRows(nextRows);
+                                      }}
+                                      placeholder="0"
+                                    />
+                                  </div>
+                                  <div className="col-md-3 col-6">
+                                    <label className="form-label fw-bold text-success mb-0" style={{ fontSize: "0.7rem" }}>Paying Now (PKR)</label>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      className="form-control form-control-sm fw-bold text-success"
+                                      onKeyDown={(e) => ["e", "E", "+", "-"].includes(e.key) && e.preventDefault()}
+                                      value={row.received_amount}
+                                      onChange={(e) => {
+                                        const nextRows = [...sameMonthRows];
+                                        nextRows[rIdx] = { ...row, received_amount: e.target.value };
+                                        setSameMonthRows(nextRows);
+                                      }}
+                                      placeholder="0"
+                                    />
+                                  </div>
+                                  <div className="col-md-2 col-12 d-flex gap-1 align-items-center justify-content-end">
+                                    {sameMonthRows.length > 1 && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline-danger py-1 px-2"
+                                        onClick={() => setSameMonthRows(sameMonthRows.filter((_, i) => i !== rIdx))}
+                                      >
+                                        <i className="bi bi-trash"></i>
+                                      </button>
+                                    )}
+                                  </div>
+                                  <div className="col-12">
+                                    <input
+                                      type="text"
+                                      className="form-control form-control-sm"
+                                      placeholder="Note / remarks (optional)"
+                                      style={{ fontSize: "0.72rem" }}
+                                      value={row.note}
+                                      onChange={(e) => {
+                                        const nextRows = [...sameMonthRows];
+                                        nextRows[rIdx] = { ...row, note: e.target.value };
+                                        setSameMonthRows(nextRows);
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+                              ))}
+                              <div>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-primary py-0.5 px-2"
+                                  style={{ fontSize: "0.72rem" }}
+                                  onClick={() => setSameMonthRows([...sameMonthRows, buildDefaultFeeRow(selectedLedger, false).same])}
+                                >
+                                  <i className="bi bi-plus-circle me-1"></i>Add Another Fee Head
+                                </button>
+                              </div>
+                            </div>
                           </div>
-                          <div className="col-md-6">
-                            <label className="form-label fw-bold small text-muted">Tuition Received</label>
-                            <input
-                              type="number"
-                              className="form-control text-success fw-bold"
-                              onKeyDown={(e) => ["e", "E", "+", "-"].includes(e.key) && e.preventDefault()}
-                              value={tuitionReceived}
-                              onChange={(e) => setTuitionReceived(e.target.value)}
-                            />
+                        );
+                      })()}
+
+                      {/* Next Coming Month Section */}
+                      {(monthlyMode === "next_month" || monthlyMode === "both") && (
+                        <div className="mt-2 p-2.5 rounded bg-white border border-primary-subtle">
+                          <div className="d-flex justify-content-between align-items-center mb-2">
+                            <span className="fw-bold small text-primary">
+                              <i className="bi bi-calendar-plus me-1"></i>Schedule for Next Coming Month Voucher
+                            </span>
                           </div>
-                          <div className="col-12">
-                            <small className="text-secondary">
-                              <i className="bi bi-info-circle me-1"></i>This will be saved directly into the Monthly Fee Records seamlessly.
-                            </small>
+                          <div className="d-flex flex-column gap-2">
+                            {nextMonthRows.map((row, rIdx) => {
+                              const conflictSlip = (selectedLedger.monthly_slips || []).find(
+                                (ms) => Number(ms.month) === Number(row.target_month) && Number(ms.year) === Number(row.target_year)
+                              );
+                              return (
+                                <div key={rIdx} className="row g-2 align-items-end p-2 rounded border bg-light">
+                                  <div className="col-md-4 col-12">
+                                    <label className="form-label fw-bold text-muted mb-0" style={{ fontSize: "0.7rem" }}>Fee Head</label>
+                                    <select
+                                      className="form-select form-select-sm"
+                                      value={row.head_id}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        const matched = feeHeads.find((h) => String(h.head_id) === val);
+                                        const nextList = [...nextMonthRows];
+                                        nextList[rIdx] = {
+                                          ...row,
+                                          head_id: val,
+                                          amount: matched && Number(matched.default_amount) > 0 ? String(matched.default_amount) : row.amount,
+                                        };
+                                        setNextMonthRows(nextList);
+                                      }}
+                                    >
+                                      {feeHeads.filter((h) => (h.head_type || "").toLowerCase() !== "prev_balance").map((h) => (
+                                        <option key={h.head_id} value={String(h.head_id)}>{h.head_name}</option>
+                                      ))}
+                                      <option value="custom">+ Custom Fee Name...</option>
+                                    </select>
+                                    {row.head_id === "custom" && (
+                                      <input
+                                        type="text"
+                                        className="form-control form-control-sm mt-1"
+                                        placeholder="Enter head name"
+                                        value={row.custom_head_name}
+                                        onChange={(e) => {
+                                          const nextList = [...nextMonthRows];
+                                          nextList[rIdx] = { ...row, custom_head_name: e.target.value };
+                                          setNextMonthRows(nextList);
+                                        }}
+                                      />
+                                    )}
+                                  </div>
+                                  <div className="col-md-3 col-5">
+                                    <label className="form-label fw-bold text-muted mb-0" style={{ fontSize: "0.7rem" }}>Target Month</label>
+                                    <select
+                                      className="form-select form-select-sm"
+                                      value={row.target_month}
+                                      onChange={(e) => {
+                                        const nextList = [...nextMonthRows];
+                                        nextList[rIdx] = { ...row, target_month: parseInt(e.target.value, 10) };
+                                        setNextMonthRows(nextList);
+                                      }}
+                                    >
+                                      {MONTHS.map((mName, idx) => (
+                                        <option key={idx + 1} value={idx + 1}>{mName}</option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                  <div className="col-md-2 col-3">
+                                    <label className="form-label fw-bold text-muted mb-0" style={{ fontSize: "0.7rem" }}>Year</label>
+                                    <input
+                                      type="number"
+                                      className="form-control form-control-sm"
+                                      value={row.target_year}
+                                      onChange={(e) => {
+                                        const nextList = [...nextMonthRows];
+                                        nextList[rIdx] = { ...row, target_year: parseInt(e.target.value, 10) || getPktYearMonth().year };
+                                        setNextMonthRows(nextList);
+                                      }}
+                                    />
+                                  </div>
+                                  <div className="col-md-2 col-4">
+                                    <label className="form-label fw-bold text-primary mb-0" style={{ fontSize: "0.7rem" }}>Amount (PKR)</label>
+                                    <input
+                                      type="number"
+                                      min="1"
+                                      className="form-control form-control-sm fw-bold text-primary"
+                                      onKeyDown={(e) => ["e", "E", "+", "-"].includes(e.key) && e.preventDefault()}
+                                      value={row.amount}
+                                      onChange={(e) => {
+                                        const nextList = [...nextMonthRows];
+                                        nextList[rIdx] = { ...row, amount: e.target.value };
+                                        setNextMonthRows(nextList);
+                                      }}
+                                      placeholder="0"
+                                    />
+                                  </div>
+                                  <div className="col-md-1 col-12 d-flex justify-content-end">
+                                    {nextMonthRows.length > 1 && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline-danger py-1 px-2"
+                                        onClick={() => setNextMonthRows(nextMonthRows.filter((_, i) => i !== rIdx))}
+                                      >
+                                        <i className="bi bi-trash"></i>
+                                      </button>
+                                    )}
+                                  </div>
+                                  {conflictSlip && (
+                                    <div className="col-12">
+                                      <div className="alert alert-danger py-1 px-2 mb-0 small" style={{ fontSize: "0.7rem" }}>
+                                        <i className="bi bi-exclamation-triangle-fill me-1"></i>
+                                        Slip #{conflictSlip.slip_id} already exists for {MONTHS[(row.target_month - 1) % 12]} {row.target_year} — switch to <strong>Same Month</strong> or pick an ungenerated month.
+                                      </div>
+                                    </div>
+                                  )}
+                                  <div className="col-12">
+                                    <input
+                                      type="text"
+                                      className="form-control form-control-sm"
+                                      placeholder="Note / remarks (optional)"
+                                      style={{ fontSize: "0.72rem" }}
+                                      value={row.note}
+                                      onChange={(e) => {
+                                        const nextList = [...nextMonthRows];
+                                        nextList[rIdx] = { ...row, note: e.target.value };
+                                        setNextMonthRows(nextList);
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                            <div>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-primary py-0.5 px-2"
+                                style={{ fontSize: "0.72rem" }}
+                                onClick={() => setNextMonthRows([...nextMonthRows, buildDefaultFeeRow(selectedLedger, true).next])}
+                              >
+                                <i className="bi bi-plus-circle me-1"></i>Add Another Next-Month Item
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Already Scheduled Next-Month Items List (from pending_family_adjustments) */}
+                      {(selectedLedger.pending_adjustments && selectedLedger.pending_adjustments.length > 0) && (
+                        <div className="mt-2.5 pt-2 border-top">
+                          <div className="small fw-bold text-primary mb-1.5">
+                            <i className="bi bi-clock-history me-1"></i>Already Queued for Next Coming Month ({selectedLedger.pending_adjustments.length})
+                          </div>
+                          <div className="d-flex flex-column gap-1">
+                            {selectedLedger.pending_adjustments.map((adj) => (
+                              <div key={adj.adjustment_id} className="d-flex justify-content-between align-items-center bg-white rounded px-2.5 py-1.5 border" style={{ fontSize: "0.74rem" }}>
+                                <div>
+                                  <span className="fw-bold text-dark">{adj.head_name}</span>
+                                  {adj.target_month && adj.target_year && (
+                                    <span className="badge bg-light text-primary border ms-2" style={{ fontSize: "0.66rem" }}>
+                                      {MONTHS[(adj.target_month - 1) % 12]} {adj.target_year}
+                                    </span>
+                                  )}
+                                  {adj.reason && <span className="text-muted ms-2">· {adj.reason}</span>}
+                                </div>
+                                <div className="d-flex align-items-center gap-2">
+                                  <span className="fw-bold text-primary">{fmt(adj.amount)}</span>
+                                  {hasPermission("fees", "write") && selectedLedger.is_active_year !== false && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm btn-outline-danger py-0 px-1.5"
+                                      title="Cancel scheduled fee"
+                                      onClick={() => handleCancelPendingAdjustment(adj.adjustment_id, adj.head_name)}
+                                    >
+                                      <i className="bi bi-x-lg"></i>
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
                           </div>
                         </div>
                       )}
                     </div>
+
+                    {/* Recent Admission Payment History */}
+                    {(loadingLedgerHistory || ledgerPayments.length > 0) && (
+                      <div className="col-12 mt-2 p-2.5 rounded border bg-light">
+                        <div className="small fw-bold text-dark mb-1.5">
+                          <i className="bi bi-clock-history me-1 text-success" />Admission Payment History
+                        </div>
+                        {loadingLedgerHistory ? (
+                          <div className="text-center py-2"><div className="spinner-border spinner-border-sm text-secondary" /></div>
+                        ) : (
+                          <div className="d-flex flex-column gap-1">
+                            {ledgerPayments.map((p) => {
+                              const sumPay = (parseFloat(p.amount_paid as any) || 0) + (parseFloat(p.annual_amount_paid as any) || 0);
+                              return (
+                                <div key={p.payment_id} className="d-flex justify-content-between align-items-center bg-white rounded px-2.5 py-1.5 border" style={{ fontSize: "0.75rem" }}>
+                                  <div>
+                                    <strong className="text-success">{fmt(sumPay)}</strong>
+                                    <span className="text-muted ms-2">via {p.payment_method}</span>
+                                    {p.received_by && <span className="text-muted ms-2">· {p.received_by}</span>}
+                                  </div>
+                                  <span className="text-muted">{String(p.payment_date || "").slice(0, 10)}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <div className="col-6">
                       <label className="form-label fw-bold small text-muted">
                         Payment Method

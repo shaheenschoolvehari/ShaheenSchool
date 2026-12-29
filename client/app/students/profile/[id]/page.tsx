@@ -1346,6 +1346,22 @@ export default function StudentProfile({ params }: { params: { id: string } }) {
                                                                 ))}
                                                             </div>
 
+                                                            {(Number(admissionFee.annual_total || 0) > 0 || (admissionFee.pending_adjustments && admissionFee.pending_adjustments.length > 0)) && (
+                                                                <div className="d-flex flex-wrap gap-2 mb-3">
+                                                                    {Number(admissionFee.annual_total || 0) > 0 && (
+                                                                        <span className="badge rounded-pill bg-info bg-opacity-10 text-primary border border-info px-3 py-2" style={{ fontSize: '0.78rem' }}>
+                                                                            Annual Fee: {fmt(admissionFee.annual_total)} · Paid: {fmt(admissionFee.annual_paid || 0)} · Rem: {fmt(admissionFee.annual_remaining || 0)}
+                                                                            {admissionFee.annual_billed_slip_id ? ` (On Voucher #${admissionFee.annual_billed_slip_id})` : ''}
+                                                                        </span>
+                                                                    )}
+                                                                    {admissionFee.pending_adjustments && admissionFee.pending_adjustments.length > 0 && (
+                                                                        <span className="badge rounded-pill px-3 py-2" style={{ backgroundColor: '#eef2ff', color: '#3730a3', border: '1px solid #c7d2fe', fontSize: '0.78rem' }}>
+                                                                            Next-Month Queued: {admissionFee.pending_adjustments.length} item(s)
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            )}
+
                                                             {/* Progress Bar */}
                                                             {admissionFee.total_amount > 0 && (
                                                                 <div className="mb-3">
@@ -1390,8 +1406,8 @@ export default function StudentProfile({ params }: { params: { id: string } }) {
                                                                 {admissionPayments.map((p: any, i: number) => (
                                                                     <tr key={p.payment_id}>
                                                                         <td className="ps-4 text-muted small">{i + 1}</td>
-                                                                        <td className="small">{new Date(p.payment_date).toLocaleDateString()}</td>
-                                                                        <td className="fw-bold text-success">{fmt(p.amount_paid)}</td>
+                                                                        <td className="small">{new Date(p.payment_date).toLocaleDateString('en-GB', { timeZone: 'Asia/Karachi', day: '2-digit', month: 'short', year: 'numeric' })}</td>
+                                                                        <td className="fw-bold text-success">{fmt((Number(p.amount_paid) || 0) + (Number(p.annual_amount_paid) || 0))}</td>
                                                                         <td><span className="badge bg-light text-dark border">{p.payment_method}</span></td>
                                                                         <td className="pe-4 text-muted small">{p.reference_no || '—'}</td>
                                                                     </tr>
