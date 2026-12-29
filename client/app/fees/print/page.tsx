@@ -498,6 +498,21 @@ interface AvailableMonth {
     value: string;
     label: string;
     months: number[];
+    year?: number;
+}
+
+function getPktYear(dateStr?: string | null): string | null {
+    if (!dateStr) return null;
+    const trimmed = String(dateStr).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed.slice(0, 4);
+    const d = new Date(trimmed);
+    if (isNaN(d.getTime())) return null;
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Karachi',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).format(d).slice(0, 4);
 }
 
 export default function PrintSlipsPage() {
@@ -553,7 +568,7 @@ export default function PrintSlipsPage() {
             if (data && data.id) {
                 setActiveYear(data);
                 setSelectedAcademicYear(data.id.toString());
-                const startY = data.start_date ? new Date(data.start_date).getFullYear().toString() : (data.year_name ? data.year_name.split('-')[0].trim() : new Date().getFullYear().toString());
+                const startY = getPktYear(data.start_date) || (data.year_name ? data.year_name.split('-')[0].trim() : new Date().getFullYear().toString());
                 if (!initialUrlYear && startY && !isNaN(parseInt(startY))) {
                     setYear(startY);
                 }
@@ -582,15 +597,18 @@ export default function PrintSlipsPage() {
 
     useEffect(() => {
         const targetYearId = (selectedAcademicYear && selectedAcademicYear !== 'all') ? selectedAcademicYear : (activeYear ? activeYear.id.toString() : '');
-        const yrParam = targetYearId ? `&academic_year_id=${targetYearId}` : '';
-        fetch(`${API}/fee-slips/available-months?year=${year}${yrParam}`)
+        const url = targetYearId
+            ? `${API}/fee-slips/available-months?academic_year_id=${targetYearId}`
+            : `${API}/fee-slips/available-months?year=${year}`;
+        fetch(url)
             .then(r => r.json())
             .then(data => {
                 if (data.months) {
                     setAvailableMonths(data.months);
                     const deepMonth = urlDeepLinkRef.current?.month;
-                    if (deepMonth && data.months.some((m: AvailableMonth) => m.months.includes(parseInt(deepMonth)))) {
-                        const matched = data.months.find((m: AvailableMonth) => m.months.includes(parseInt(deepMonth)));
+                    const deepYear = urlDeepLinkRef.current?.year;
+                    if (deepMonth && data.months.some((m: AvailableMonth) => m.months.includes(parseInt(deepMonth)) && (!deepYear || !m.year || m.year.toString() === deepYear))) {
+                        const matched = data.months.find((m: AvailableMonth) => m.months.includes(parseInt(deepMonth)) && (!deepYear || !m.year || m.year.toString() === deepYear));
                         if (matched) setMonth(matched.value);
                     } else if (data.months.length > 0) {
                         const currentM = (new Date().getMonth() + 1).toString();
@@ -609,16 +627,19 @@ export default function PrintSlipsPage() {
             .catch(() => { });
     }, [year, selectedAcademicYear, activeYear]);
 
+    const matchedAvailableMonth = availableMonths.find(m => m.value === month);
+    const effectiveYear = matchedAvailableMonth?.year ? matchedAvailableMonth.year.toString() : year;
+
     useEffect(() => {
-        if (urlDeepLinkRef.current?.month && month && year && !hasAutoLoadedRef.current) {
+        if (urlDeepLinkRef.current?.month && month && effectiveYear && !hasAutoLoadedRef.current) {
             hasAutoLoadedRef.current = true;
             loadQueue();
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [month, year, selectedAcademicYear]);
+    }, [month, effectiveYear, selectedAcademicYear]);
 
     const loadQueue = async () => {
-        if (!month || !year) {
+        if (!month || !effectiveYear) {
             setMessage({ type: 'danger', text: 'Please select Month and Year.' });
             return;
         }
@@ -626,7 +647,7 @@ export default function PrintSlipsPage() {
         try {
             const targetYearId = (selectedAcademicYear && selectedAcademicYear !== 'all') ? selectedAcademicYear : (activeYear ? activeYear.id.toString() : '');
             const yrParam = targetYearId ? `&academic_year_id=${targetYearId}` : '';
-            const url = `${API}/fee-slips/print-queue?month=${month}&year=${year}${classId ? `&class_id=${classId}` : ''}${yrParam}`;
+            const url = `${API}/fee-slips/print-queue?month=${month}&year=${effectiveYear}${classId ? `&class_id=${classId}` : ''}${yrParam}`;
             const r = await fetch(url);
             const data = await r.json();
             if (!r.ok) throw new Error(data.error);
@@ -1070,7 +1091,7 @@ export default function PrintSlipsPage() {
                             {page.map((v, vi) => (
                                 <React.Fragment key={vi}>
                                     {vi > 0 && <div className="cut-separator" />}
-                                    <VoucherSlip v={v} serial={getSerial(v)} month={month} year={year} school={school} filterClassId={classId || undefined} />
+                                    <VoucherSlip v={v} serial={getSerial(v)} month={month} year={effectiveYear} school={school} filterClassId={classId || undefined} />
                                 </React.Fragment>
                             ))}
                             {page.length < 3 && Array.from({ length: 3 - page.length }).map((_, ei) => (
@@ -1125,7 +1146,7 @@ export default function PrintSlipsPage() {
                                     {availableMonths.length === 0 ? (
                                         <option value="">No Fees Generated</option>
                                     ) : (
-                                        availableMonths.map(m => <option key={m.value} value={m.value}>{m.label}</option>)
+                                        availableMonths.map(m => <option key={`${m.value}-${m.year || ''}`} value={m.value}>{m.label}{m.year ? ` (${m.year})` : ''}</option>)
                                     )}
                                 </select>
                             </div>

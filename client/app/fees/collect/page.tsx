@@ -164,6 +164,20 @@ interface SchoolInfo {
     phone_number: string; school_phone2: string; school_phone3: string; school_logo_url: string;
 }
 
+function getPktYear(dateStr?: string | null): string | null {
+    if (!dateStr) return null;
+    const trimmed = String(dateStr).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed.slice(0, 4);
+    const d = new Date(trimmed);
+    if (isNaN(d.getTime())) return null;
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Karachi',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).format(d).slice(0, 4);
+}
+
 function fmt(n: number) { return `PKR ${Number(n || 0).toLocaleString('en-PK')}`; }
 function fmtDate(d: string | null) {
     if (!d) return '—'; return new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -282,7 +296,7 @@ export default function CollectFeePage() {
     const [selectedClass, setSelectedClass] = useState('');
     const [year, setYear] = useState(new Date().getFullYear().toString());
     const [selectedMonth, setSelectedMonth] = useState<string>((new Date().getMonth() + 1).toString());
-    const [availableMonths, setAvailableMonths] = useState<{ value: string; label: string; months: number[] }[]>([]);
+    const [availableMonths, setAvailableMonths] = useState<{ value: string; label: string; months: number[]; year?: number }[]>([]);
     const [academicYears, setAcademicYears] = useState<{ id: number; year_name: string; is_active: boolean }[]>([]);
     const [selectedAcademicYear, setSelectedAcademicYear] = useState<string>('all');
     const [activeYear, setActiveYear] = useState<{ id: number; year_name: string; is_active: boolean } | null>(null);
@@ -397,7 +411,8 @@ export default function CollectFeePage() {
         targetClass?: string;
         targetAcademicYearId?: string;
     }) => {
-        const params = new URLSearchParams({ year: targetYear, active_only: 'true' });
+        const params = new URLSearchParams({ active_only: 'true' });
+        if (targetYear) params.append('year', targetYear);
         if (targetClass) params.append('class_id', targetClass);
         if (targetMonth && targetMonth !== 'all') params.append('month', targetMonth);
         if (targetAcademicYearId) params.append('academic_year_id', targetAcademicYearId);
@@ -441,7 +456,7 @@ export default function CollectFeePage() {
                     currentActiveYear = data;
                     setActiveYear(data);
                     setSelectedAcademicYear(data.id.toString());
-                    const startY = data.start_date ? new Date(data.start_date).getFullYear().toString() : (data.year_name ? data.year_name.split('-')[0].trim() : resolvedYear);
+                    const startY = getPktYear(data.start_date) || (data.year_name ? data.year_name.split('-')[0].trim() : resolvedYear);
                     if (startY && !isNaN(parseInt(startY))) {
                         resolvedYear = startY;
                         setYear(startY);
@@ -491,19 +506,33 @@ export default function CollectFeePage() {
         init();
     }, []);
 
-    // Fetch available generated months for the selected year & academic year
+    // Fetch available generated months for the selected academic year (or year fallback)
     useEffect(() => {
         const targetYearId = (selectedAcademicYear && selectedAcademicYear !== 'all') ? selectedAcademicYear : (activeYear ? activeYear.id.toString() : '');
-        const yrParam = targetYearId ? `&academic_year_id=${targetYearId}` : '';
-        fetch(`${API}/fee-slips/available-months?year=${year}${yrParam}`)
+        const url = targetYearId
+            ? `${API}/fee-slips/available-months?academic_year_id=${targetYearId}`
+            : `${API}/fee-slips/available-months?year=${year}`;
+        fetch(url)
             .then(r => r.json())
             .then(data => {
                 if (data && Array.isArray(data.months)) {
                     setAvailableMonths(data.months);
+                    if (data.months.length > 0) {
+                        setSelectedMonth(prev => {
+                            if (prev === 'all' || data.months.some((m: any) => m.value === prev)) return prev;
+                            return data.months[data.months.length - 1].value;
+                        });
+                    }
                 }
             })
             .catch(() => { });
     }, [year, selectedAcademicYear, activeYear]);
+
+    const effectiveYear = useMemo(() => {
+        if (selectedMonth === 'all') return activeYear?.year_name || year;
+        const found = availableMonths.find(m => m.value === selectedMonth);
+        return found?.year ? found.year.toString() : year;
+    }, [availableMonths, selectedMonth, activeYear, year]);
 
     const getSelectedMonthLabel = () => {
         if (!selectedMonth || selectedMonth === 'all') return 'All Months';
@@ -526,8 +555,12 @@ export default function CollectFeePage() {
         try {
             const activeMonth = monthOverride !== undefined ? monthOverride : selectedMonth;
             const targetYearId = (selectedAcademicYear && selectedAcademicYear !== 'all') ? selectedAcademicYear : (activeYear ? activeYear.id.toString() : '');
+            const matchedMonth = availableMonths.find(m => m.value === activeMonth);
+            const resolvedQueryYear = activeMonth === 'all'
+                ? (targetYearId ? '' : year)
+                : (matchedMonth?.year ? matchedMonth.year.toString() : year);
             const params = buildSlipsQueryParams({
-                targetYear: year,
+                targetYear: resolvedQueryYear,
                 targetMonth: activeMonth,
                 targetClass: selectedClass,
                 targetAcademicYearId: targetYearId
@@ -548,8 +581,12 @@ export default function CollectFeePage() {
         if (!year) return;
         try {
             const targetYearId = (selectedAcademicYear && selectedAcademicYear !== 'all') ? selectedAcademicYear : (activeYear ? activeYear.id.toString() : '');
+            const matchedMonth = availableMonths.find(m => m.value === selectedMonth);
+            const resolvedQueryYear = selectedMonth === 'all'
+                ? (targetYearId ? '' : year)
+                : (matchedMonth?.year ? matchedMonth.year.toString() : year);
             const params = buildSlipsQueryParams({
-                targetYear: year,
+                targetYear: resolvedQueryYear,
                 targetMonth: selectedMonth,
                 targetClass: selectedClass,
                 targetAcademicYearId: targetYearId
@@ -2282,9 +2319,10 @@ export default function CollectFeePage() {
                                         {availableMonths.map(m => {
                                             const mNum = m.months && m.months.length > 0 ? m.months[0] : parseInt(m.value, 10);
                                             const fullMonthName = MONTHS[mNum - 1] || m.label;
+                                            const yrSuffix = m.year ? ` ${m.year}` : '';
                                             return (
-                                                <option key={m.value} value={m.value}>
-                                                    {fullMonthName} {m.label !== fullMonthName ? `(${m.label})` : ''}
+                                                <option key={`${m.value}-${m.year || ''}`} value={m.value}>
+                                                    {fullMonthName} {m.label !== fullMonthName ? `(${m.label}${yrSuffix})` : (yrSuffix ? `(${yrSuffix.trim()})` : '')}
                                                 </option>
                                             );
                                         })}
@@ -2341,7 +2379,7 @@ export default function CollectFeePage() {
                             <i className="bi bi-info-circle me-1"></i>
                             {filtered.length} voucher{filtered.length !== 1 ? 's' : ''} shown
                             {search ? ` matching "${search}"` : ''}
-                            {` · ${getSelectedMonthLabel()} ${year}`}
+                            {` · ${getSelectedMonthLabel()} ${effectiveYear}`}
                             {selectedClass ? ` · ${classes.find(c => c.class_id.toString() === selectedClass)?.class_name || ''}` : ' · All Classes'}
                         </div>
                     )}
@@ -2392,7 +2430,7 @@ export default function CollectFeePage() {
             {stats && loaded && (
                 <div className="row g-3 mb-4">
                     {[
-                        { label: 'Total Vouchers', value: allGroups.length, icon: 'bi-receipt', color: 'var(--primary-teal)', sub: `${slips.length} slips · ${getSelectedMonthLabel()} ${year}` },
+                        { label: 'Total Vouchers', value: allGroups.length, icon: 'bi-receipt', color: 'var(--primary-teal)', sub: `${slips.length} slips · ${getSelectedMonthLabel()} ${effectiveYear}` },
                         { label: 'Total Amount', value: fmt(stats.total_amount), icon: 'bi-currency-exchange', color: 'var(--primary-dark)', sub: `${statsBreakdown.total} student(s)` },
                         { label: 'Collected', value: fmt(stats.paid_amount), icon: 'bi-check-circle-fill', color: '#198754', sub: `${collectionPct}% of total` },
                         { label: 'Pending', value: fmt(totalDue), icon: 'bi-hourglass-split', color: '#dc3545', sub: `${statsBreakdown.unpaid} unpaid · ${statsBreakdown.partial} partial${statsBreakdown.settled ? ` · ${statsBreakdown.settled} settled/trusted` : ''}` },
@@ -2424,12 +2462,12 @@ export default function CollectFeePage() {
                                         {selectedMonth && selectedMonth !== 'all' && (
                                             <span className="badge bg-light text-dark border ms-2 fw-medium" style={{ fontSize: '0.75rem' }}>
                                                 <i className="bi bi-calendar-check me-1 text-teal"></i>
-                                                {getSelectedMonthLabel()} {year}
+                                                {getSelectedMonthLabel()} {effectiveYear}
                                             </span>
                                         )}
                                         {selectedMonth === 'all' && (
                                             <span className="badge bg-light text-muted border ms-2 fw-medium" style={{ fontSize: '0.75rem' }}>
-                                                All Months · {year}
+                                                All Months · {effectiveYear}
                                             </span>
                                         )}
                                     </span>
