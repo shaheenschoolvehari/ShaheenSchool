@@ -32,6 +32,7 @@ type DefaulterFamily = {
     lead_student_name: string;
     lead_admission_no: string;
     lead_class_name?: string;
+    lead_section_name?: string;
     lead_class_rank?: number;
     class_name: string;
     children_count: number;
@@ -152,6 +153,21 @@ function getDefaulterStatusStyle(status: string) {
     if (status === 'settled') return { background: '#cffafe', color: '#0e7490', border: '#67e8f9' };
     if (status === 'partial') return { background: '#ffedd5', color: '#c2410c', border: '#fed7aa' };
     return { background: '#fee2e2', color: '#b91c1c', border: '#fca5a5' };
+}
+
+function formatClassSec(className?: string | null, sectionName?: string | null): string {
+    const cls = (className || '—').trim();
+    const sec = (sectionName || '').trim();
+    if (!sec || sec === '—') return cls;
+    return `${cls} (${sec})`;
+}
+
+function getFamilyClassGroup(d: DefaulterFamily): string {
+    return (d.lead_class_name || d.covered_students?.[0]?.class_name || 'Other').trim();
+}
+
+function getFamilySectionKey(d: DefaulterFamily): string {
+    return (d.lead_section_name || d.covered_students?.[0]?.section_name || '').trim();
 }
 
 export default function DefaultersReportPage() {
@@ -367,7 +383,12 @@ export default function DefaultersReportPage() {
         };
 
         if (sortBy === 'class_desc') {
-            list.sort((a, b) => (getFamRank(b) - getFamRank(a)) || (b.balance_due - a.balance_due) || (a.father_name || '').localeCompare(b.father_name || ''));
+            list.sort((a, b) =>
+                (getFamRank(b) - getFamRank(a)) ||
+                getFamilySectionKey(a).localeCompare(getFamilySectionKey(b)) ||
+                (b.balance_due - a.balance_due) ||
+                (a.father_name || '').localeCompare(b.father_name || '')
+            );
         } else if (sortBy === 'balance_desc') {
             list.sort((a, b) => b.balance_due - a.balance_due);
         } else {
@@ -392,7 +413,12 @@ export default function DefaultersReportPage() {
         const getStuRank = (r: DefaulterStudent) => typeof r.class_rank === 'number' ? r.class_rank : getClassPriorityRank(r.class_name);
 
         if (sortBy === 'class_desc') {
-            list.sort((a, b) => (getStuRank(b) - getStuRank(a)) || (b.balance_due - a.balance_due) || (a.student_name || '').localeCompare(b.student_name || ''));
+            list.sort((a, b) =>
+                (getStuRank(b) - getStuRank(a)) ||
+                (a.section_name || '').localeCompare(b.section_name || '') ||
+                (b.balance_due - a.balance_due) ||
+                (a.student_name || '').localeCompare(b.student_name || '')
+            );
         } else if (sortBy === 'balance_desc') {
             list.sort((a, b) => b.balance_due - a.balance_due || (a.student_name || '').localeCompare(b.student_name || ''));
         } else {
@@ -400,6 +426,24 @@ export default function DefaultersReportPage() {
         }
         return list;
     }, [studentDefaulters, searchKeyword, sortBy]);
+
+    const familyClassCounts = useMemo(() => {
+        const m = new Map<string, number>();
+        filteredDefaulters.forEach(d => {
+            const k = getFamilyClassGroup(d);
+            m.set(k, (m.get(k) || 0) + 1);
+        });
+        return m;
+    }, [filteredDefaulters]);
+
+    const studentClassCounts = useMemo(() => {
+        const m = new Map<string, number>();
+        filteredStudents.forEach(r => {
+            const k = (r.class_name || 'Other').trim();
+            m.set(k, (m.get(k) || 0) + 1);
+        });
+        return m;
+    }, [filteredStudents]);
 
     const dedupStudentBalanceTotal = useMemo(() => {
         const seen = new Map<number, number>();
@@ -418,19 +462,36 @@ export default function DefaultersReportPage() {
         const sLogo = schoolInfo.logo_url || resolveSchoolLogoUrl(null);
         const filterLabel = defaulterType === 'all_records' ? 'ALL' : defaulterType === 'all' ? 'UNPAID + PARTIAL' : defaulterType.toUpperCase();
 
+        const headers = viewMode === 'family'
+            ? ['#', 'Family ID', 'Father & Defaulter Children', 'Contact', 'Pending Months', 'Tuition Due', 'Prev. Arrears', 'Paid', 'Balance Due', 'Status', remarkHeader, 'Remarks 2']
+            : ['#', 'Adm#', 'Student / Family', 'Father Name', 'Contact', 'Class / Sec', 'Pending Months', 'Fee Share', 'Family Bal Due', 'Status', remarkHeader, 'Remarks 2'];
+
+        const colTotalCount = headers.length;
+
         const tableRows = viewMode === 'family'
-            ? filteredDefaulters.map((d, idx) => `
+            ? filteredDefaulters.map((d, idx) => {
+                const currClass = getFamilyClassGroup(d);
+                const prevClass = idx > 0 ? getFamilyClassGroup(filteredDefaulters[idx - 1]) : null;
+                const classStartBanner = (sortBy === 'class_desc' && (idx === 0 || currClass !== prevClass))
+                    ? `<tr class="class-group-row"><td colspan="${colTotalCount}">${currClass} (${familyClassCounts.get(currClass) || 0} ${((familyClassCounts.get(currClass) || 0) === 1 ? 'Family' : 'Families')})</td></tr>`
+                    : '';
+                const famPrimaryClsSec = formatClassSec(d.lead_class_name || d.covered_students?.[0]?.class_name, getFamilySectionKey(d));
+                return `${classStartBanner}
                 <tr>
                     <td style="text-align:center;">${idx + 1}</td>
-                    <td style="white-space:nowrap;font-weight:700;">${d.family_id}</td>
+                    <td style="white-space:nowrap;">
+                        <div style="font-weight:700;">${d.family_id}</div>
+                        <div style="font-size:9px;color:#475569;font-weight:600;">${famPrimaryClsSec}</div>
+                    </td>
                     <td>
                         <strong>${d.father_name || d.family_name || '—'}</strong>
                         <div style="font-size:9.5px;color:#475569;margin-top:2px;">
                             ${d.covered_students.map(m => {
                                 const isLead = m.is_lead || Number(m.student_id) === Number(d.lead_student_id);
+                                const clsSec = formatClassSec(m.class_name, m.section_name);
                                 return isLead
-                                    ? `<strong style="font-weight:800;color:#0f172a;">${m.student_name} (${m.class_name})</strong>`
-                                    : `${m.student_name} (${m.class_name})`;
+                                    ? `<strong style="font-weight:800;color:#0f172a;">${m.student_name} (${clsSec})</strong>`
+                                    : `${m.student_name} (${clsSec})`;
                             }).join(', ')}
                         </div>
                     </td>
@@ -441,28 +502,32 @@ export default function DefaultersReportPage() {
                     <td style="text-align:right;">${Number(d.paid_latest).toLocaleString()}</td>
                     <td style="text-align:right;font-weight:800;color:${Number(d.balance_due) > 0 ? '#b91c1c' : '#15803d'};">${Number(d.balance_due).toLocaleString()}</td>
                     <td style="text-align:center;text-transform:uppercase;font-size:9.5px;font-weight:700;color:${getDefaulterStatusStyle(d.status).color};">${d.status}</td>
-                    <td style="min-width:170px;height:28px;">&nbsp;</td>
-                </tr>
-            `).join('')
-            : filteredStudents.map((r, idx) => `
+                    <td style="min-width:115px;height:28px;">&nbsp;</td>
+                    <td style="min-width:115px;height:28px;">&nbsp;</td>
+                </tr>`;
+            }).join('')
+            : filteredStudents.map((r, idx) => {
+                const currClass = (r.class_name || 'Other').trim();
+                const prevClass = idx > 0 ? (filteredStudents[idx - 1].class_name || 'Other').trim() : null;
+                const classStartBanner = (sortBy === 'class_desc' && (idx === 0 || currClass !== prevClass))
+                    ? `<tr class="class-group-row"><td colspan="${colTotalCount}">${currClass} (${studentClassCounts.get(currClass) || 0} ${((studentClassCounts.get(currClass) || 0) === 1 ? 'Student' : 'Students')})</td></tr>`
+                    : '';
+                return `${classStartBanner}
                 <tr>
                     <td style="text-align:center;">${idx + 1}</td>
                     <td style="white-space:nowrap;">${r.admission_no || '—'}</td>
                     <td>${r.is_lead ? `<strong style="font-weight:800;color:#0f172a;">${r.student_name}</strong>` : `<span>${r.student_name}</span>`}<div style="font-size:9.5px;color:#475569;">Fam: ${r.family_id}</div></td>
                     <td>${r.father_name || '—'}</td>
                     <td style="white-space:nowrap;">${r.father_phone || '—'}</td>
-                    <td>${r.class_name} (${r.section_name})</td>
+                    <td style="white-space:nowrap;">${formatClassSec(r.class_name, r.section_name)}</td>
                     <td>${r.pending_months.join(', ') || '—'}</td>
                     <td style="text-align:right;">${Number(r.student_fee_share).toLocaleString()}</td>
                     <td style="text-align:right;font-weight:800;color:${Number(r.balance_due) > 0 ? '#b91c1c' : '#15803d'};">${Number(r.balance_due).toLocaleString()}</td>
                     <td style="text-align:center;text-transform:uppercase;font-size:9.5px;font-weight:700;color:${getDefaulterStatusStyle(r.status).color};">${r.status}</td>
-                    <td style="min-width:170px;height:28px;">&nbsp;</td>
-                </tr>
-            `).join('');
-
-        const headers = viewMode === 'family'
-            ? ['#', 'Family ID', 'Father & Defaulter Children', 'Contact', 'Pending Months', 'Tuition Due', 'Prev. Arrears', 'Paid', 'Balance Due', 'Status', remarkHeader]
-            : ['#', 'Adm#', 'Student / Family', 'Father Name', 'Contact', 'Class / Sec', 'Pending Months', 'Fee Share', 'Family Bal Due', 'Status', remarkHeader];
+                    <td style="min-width:115px;height:28px;">&nbsp;</td>
+                    <td style="min-width:115px;height:28px;">&nbsp;</td>
+                </tr>`;
+            }).join('');
 
         const totTuition = filteredDefaulters.reduce((s, d) => s + d.tuition_due, 0);
         const totPrev = filteredDefaulters.reduce((s, d) => s + d.prev_balance_due, 0);
@@ -481,11 +546,13 @@ export default function DefaultersReportPage() {
                 <td style="text-align:right;color:#b91c1c;">${fmtPKR(totDue)}</td>
                 <td></td>
                 <td></td>
+                <td></td>
             </tr>`
             : `<tr class="grand-total-row">
                 <td colspan="7" style="text-align:right;">GRAND TOTAL (${dedupStudentBalanceTotal.uniqueSlips} unique vouchers / ${filteredStudents.length} students):</td>
                 <td style="text-align:right;">${fmtPKR(totShare)}</td>
                 <td style="text-align:right;color:#b91c1c;">${fmtPKR(totDue)}</td>
+                <td></td>
                 <td></td>
                 <td></td>
             </tr>`;
@@ -505,6 +572,7 @@ export default function DefaultersReportPage() {
                     th, td { border: 1px solid #94a3b8; padding: 5px 7px; vertical-align: middle; }
                     th { background: #233D4D; color: #ffffff; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.03em; text-align: left; }
                     tr:nth-child(even) td { background: #f8fafc; }
+                    tr.class-group-row td { background: #e2e8f0 !important; color: #0f172a; font-weight: 800; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; padding: 6px 8px; border-top: 2px solid #233D4D; page-break-after: avoid; }
                     tr.grand-total-row td { background: #e2e8f0 !important; font-weight: 800; font-size: 11px; border-top: 2px solid #233D4D; }
                     @media print {
                         @page { size: A4 landscape; margin: 8mm; }
@@ -559,45 +627,54 @@ export default function DefaultersReportPage() {
         win.focus();
     };
 
-    const buildExportRows = (): Record<string, string | number>[] => {
+    const buildExportRows = (): { dataRow: Record<string, string | number>; groupLabel: string }[] => {
         const remarkHeader = remarksColLabel.trim() || 'Remarks / Action Notes';
         if (viewMode === 'student') {
             return filteredStudents.map((r, i) => ({
-                '#': i + 1,
-                'Adm#': r.admission_no || '',
-                'Student Name': r.is_lead ? `${r.student_name} [LEAD]` : r.student_name,
-                'Father Name': r.father_name || '',
-                'Contact': r.father_phone || '',
-                'Family ID': String(r.family_id || ''),
-                'Class': r.class_name,
-                'Section': r.section_name,
-                'Pending Months': r.pending_months.join(', '),
-                'Student Fee Share': r.student_fee_share,
-                'Family Balance Due': r.balance_due,
-                'Status': r.status.toUpperCase(),
-                [remarkHeader]: '',
+                groupLabel: (r.class_name || 'Other').trim(),
+                dataRow: {
+                    '#': i + 1,
+                    'Adm#': r.admission_no || '',
+                    'Student Name': r.is_lead ? `${r.student_name} [LEAD]` : r.student_name,
+                    'Father Name': r.father_name || '',
+                    'Contact': r.father_phone || '',
+                    'Family ID': String(r.family_id || ''),
+                    'Class / Sec': formatClassSec(r.class_name, r.section_name),
+                    'Pending Months': r.pending_months.join(', '),
+                    'Student Fee Share': r.student_fee_share,
+                    'Family Balance Due': r.balance_due,
+                    'Status': r.status.toUpperCase(),
+                    [remarkHeader]: '',
+                    'Remarks 2': '',
+                }
             }));
         }
         return filteredDefaulters.map((d, i) => ({
-            '#': i + 1,
-            'Family ID': String(d.family_id),
-            'Father Name': d.father_name || '',
-            'Contact': d.father_phone || '',
-            'Covered Students': d.covered_students.map(m => {
-                const isLead = m.is_lead || Number(m.student_id) === Number(d.lead_student_id);
-                return isLead ? `${m.student_name} (${m.class_name}) [LEAD]` : `${m.student_name} (${m.class_name})`;
-            }).join(', '),
-            'Students Count': d.children_count,
-            'Pending Months': d.pending_months.join(', '),
-            'Tuition Due': d.tuition_due,
-            'Prev. Arrears Due': d.prev_balance_due,
-            'Extra Due': d.extra_due,
-            'Latest Bill': d.total_billed_latest,
-            'Paid': d.paid_latest,
-            'Balance Due': d.balance_due,
-            'Last Payment': d.last_payment_date || '',
-            'Status': d.status.toUpperCase(),
-            [remarkHeader]: '',
+            groupLabel: getFamilyClassGroup(d),
+            dataRow: {
+                '#': i + 1,
+                'Family ID': String(d.family_id),
+                'Class / Sec': formatClassSec(d.lead_class_name || d.covered_students?.[0]?.class_name, getFamilySectionKey(d)),
+                'Father Name': d.father_name || '',
+                'Contact': d.father_phone || '',
+                'Covered Students': d.covered_students.map(m => {
+                    const isLead = m.is_lead || Number(m.student_id) === Number(d.lead_student_id);
+                    const clsSec = formatClassSec(m.class_name, m.section_name);
+                    return isLead ? `${m.student_name} (${clsSec}) [LEAD]` : `${m.student_name} (${clsSec})`;
+                }).join(', '),
+                'Students Count': d.children_count,
+                'Pending Months': d.pending_months.join(', '),
+                'Tuition Due': d.tuition_due,
+                'Prev. Arrears Due': d.prev_balance_due,
+                'Extra Due': d.extra_due,
+                'Latest Bill': d.total_billed_latest,
+                'Paid': d.paid_latest,
+                'Balance Due': d.balance_due,
+                'Last Payment': d.last_payment_date || '',
+                'Status': d.status.toUpperCase(),
+                [remarkHeader]: '',
+                'Remarks 2': '',
+            }
         }));
     };
 
@@ -683,19 +760,31 @@ export default function DefaultersReportPage() {
     };
 
     const handleExportExcel = async () => {
-        const rows = buildExportRows();
-        if (!rows.length) return;
-        const headers = Object.keys(rows[0]);
+        const items = buildExportRows();
+        if (!items.length) return;
+        const headers = Object.keys(items[0].dataRow);
         const sName = schoolInfo.school_name || 'Shaheen English Model School';
         const sSub = [schoolInfo.school_address, schoolInfo.phone].filter(Boolean).join(' | ');
         const sLogo = schoolInfo.logo_url || resolveSchoolLogoUrl(null);
         const filterLabel = defaulterType === 'all_records' ? 'ALL' : defaulterType === 'all' ? 'UNPAID + PARTIAL' : defaulterType.toUpperCase();
+        const countsMap = viewMode === 'family' ? familyClassCounts : studentClassCounts;
+
+        const bodyRows: (string | number)[][] = [];
+        items.forEach((item, idx) => {
+            if (sortBy === 'class_desc' && (idx === 0 || item.groupLabel !== items[idx - 1].groupLabel)) {
+                const cnt = countsMap.get(item.groupLabel) || 0;
+                const grpRow = Array(headers.length).fill('');
+                grpRow[1] = `CLASS: ${item.groupLabel} (${cnt} ${viewMode === 'family' ? (cnt === 1 ? 'Family' : 'Families') : (cnt === 1 ? 'Student' : 'Students')})`;
+                bodyRows.push(grpRow);
+            }
+            bodyRows.push(headers.map(h => item.dataRow[h]));
+        });
 
         const totalRow: (string | number)[] = viewMode === 'family'
             ? [
                 '',
                 `GRAND TOTAL (${filteredDefaulters.length} Families)`,
-                '', '', '',
+                '', '', '', '',
                 filteredDefaulters.reduce((s, d) => s + d.children_count, 0),
                 '',
                 filteredDefaulters.reduce((s, d) => s + d.tuition_due, 0),
@@ -704,31 +793,31 @@ export default function DefaultersReportPage() {
                 filteredDefaulters.reduce((s, d) => s + d.total_billed_latest, 0),
                 filteredDefaulters.reduce((s, d) => s + d.paid_latest, 0),
                 filteredDefaulters.reduce((s, d) => s + d.balance_due, 0),
-                '', '', ''
+                '', '', '', ''
             ]
             : [
                 '',
                 `GRAND TOTAL (${dedupStudentBalanceTotal.uniqueSlips} Unique Vouchers / ${filteredStudents.length} Students)`,
-                '', '', '', '', '', '', '',
+                '', '', '', '', '', '',
                 filteredStudents.reduce((s, r) => s + r.student_fee_share, 0),
                 dedupStudentBalanceTotal.totalDue,
-                '', ''
+                '', '', ''
             ];
 
         const aoa: (string | number)[][] = [
             ['', sName],
             ['', `Fee Defaulters Register (${viewMode === 'family' ? 'Family-wise' : 'Student-wise'})`],
-            ['', `${sSub ? sSub + ' | ' : ''}Period: ${periodTitle} | Class: ${classLabel}${secLabel ? ' (' + secLabel + ')' : ''} | Filter: ${defaulterType === 'all_records' ? 'ALL' : defaulterType === 'all' ? 'UNPAID + PARTIAL' : defaulterType.toUpperCase()}`],
+            ['', `${sSub ? sSub + ' | ' : ''}Period: ${periodTitle} | Class: ${classLabel}${secLabel ? ' (' + secLabel + ')' : ''} | Filter: ${filterLabel}`],
             [],
             headers,
-            ...rows.map(r => headers.map(h => r[h])),
+            ...bodyRows,
             totalRow
         ];
 
         const ws = XLSX.utils.aoa_to_sheet(aoa);
         ws['!rows'] = [{ hpt: 22 }, { hpt: 18 }, { hpt: 18 }, { hpt: 8 }];
         ws['!cols'] = headers.map((h, i) => ({
-            wch: i === 0 ? 11 : Math.max(h.length + 2, h.includes('Covered') ? 42 : h.includes('Name') || h.includes('Remarks') ? 24 : 14)
+            wch: i === 0 ? 11 : Math.max(h.length + 2, h.includes('Covered') ? 44 : h.includes('Name') || h.includes('Remarks') ? 22 : 14)
         }));
 
         const wb = XLSX.utils.book_new();
@@ -744,19 +833,30 @@ export default function DefaultersReportPage() {
     };
 
     const handleExportCSV = () => {
-        const rows = buildExportRows();
-        if (!rows.length) return;
-        const headers = Object.keys(rows[0]);
+        const items = buildExportRows();
+        if (!items.length) return;
+        const headers = Object.keys(items[0].dataRow);
         const sName = schoolInfo.school_name || 'Shaheen English Model School';
         const sLogo = schoolInfo.logo_url || resolveSchoolLogoUrl(null);
-        const filterLabel = defaulterType === 'all_records' ? 'ALL' : defaulterType === 'all' ? 'UNPAID + PARTIAL' : defaulterType.toUpperCase();
+        const countsMap = viewMode === 'family' ? familyClassCounts : studentClassCounts;
         const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
+        const bodyLines: string[] = [];
+        items.forEach((item, idx) => {
+            if (sortBy === 'class_desc' && (idx === 0 || item.groupLabel !== items[idx - 1].groupLabel)) {
+                const cnt = countsMap.get(item.groupLabel) || 0;
+                const grpRow = Array(headers.length).fill('');
+                grpRow[1] = `CLASS: ${item.groupLabel} (${cnt} ${viewMode === 'family' ? (cnt === 1 ? 'Family' : 'Families') : (cnt === 1 ? 'Student' : 'Students')})`;
+                bodyLines.push(grpRow.map(esc).join(','));
+            }
+            bodyLines.push(headers.map(h => esc(item.dataRow[h])).join(','));
+        });
 
         const totalRow: (string | number)[] = viewMode === 'family'
             ? [
                 '',
                 `GRAND TOTAL (${filteredDefaulters.length} Families)`,
-                '', '', '',
+                '', '', '', '',
                 filteredDefaulters.reduce((s, d) => s + d.children_count, 0),
                 '',
                 filteredDefaulters.reduce((s, d) => s + d.tuition_due, 0),
@@ -765,15 +865,15 @@ export default function DefaultersReportPage() {
                 filteredDefaulters.reduce((s, d) => s + d.total_billed_latest, 0),
                 filteredDefaulters.reduce((s, d) => s + d.paid_latest, 0),
                 filteredDefaulters.reduce((s, d) => s + d.balance_due, 0),
-                '', '', ''
+                '', '', '', ''
             ]
             : [
                 '',
                 `GRAND TOTAL (${dedupStudentBalanceTotal.uniqueSlips} Unique Vouchers / ${filteredStudents.length} Students)`,
-                '', '', '', '', '', '', '',
+                '', '', '', '', '', '',
                 filteredStudents.reduce((s, r) => s + r.student_fee_share, 0),
                 dedupStudentBalanceTotal.totalDue,
-                '', ''
+                '', '', ''
             ];
 
         const metaLines = [
@@ -783,7 +883,7 @@ export default function DefaultersReportPage() {
         const csv = [
             ...metaLines,
             headers.map(esc).join(','),
-            ...rows.map(r => headers.map(h => esc(r[h])).join(',')),
+            ...bodyLines,
             totalRow.map(esc).join(',')
         ].join('\n');
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -1088,15 +1188,33 @@ export default function DefaultersReportPage() {
                                         <th style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', fontSize: 11, textTransform: 'uppercase', textAlign: 'right' }}>Paid</th>
                                         <th style={{ background: '#991b1b', color: '#fff', padding: '10px 12px', fontSize: 11, textTransform: 'uppercase', textAlign: 'right' }}>Balance Due</th>
                                         <th style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', fontSize: 11, textTransform: 'uppercase', textAlign: 'center' }}>Status</th>
-                                        <th style={{ background: '#334155', color: '#fff', padding: '10px 12px', fontSize: 11, textTransform: 'uppercase', minWidth: 170 }}>{remarksColLabel || 'Remarks / Action Notes'}</th>
+                                        <th style={{ background: '#334155', color: '#fff', padding: '10px 12px', fontSize: 11, textTransform: 'uppercase', minWidth: 140 }}>{remarksColLabel || 'Remarks / Action Notes'}</th>
+                                        <th style={{ background: '#334155', color: '#fff', padding: '10px 12px', fontSize: 11, textTransform: 'uppercase', minWidth: 140 }}>Remarks 2</th>
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {filteredDefaulters.map((d, idx) => (
+                                    {filteredDefaulters.flatMap((d, idx) => {
+                                        const currClass = getFamilyClassGroup(d);
+                                        const prevClass = idx > 0 ? getFamilyClassGroup(filteredDefaulters[idx - 1]) : null;
+                                        const rowsOut: React.ReactNode[] = [];
+                                        if (sortBy === 'class_desc' && (idx === 0 || currClass !== prevClass)) {
+                                            const cnt = familyClassCounts.get(currClass) || 0;
+                                            rowsOut.push(
+                                                <tr key={`fgrp-${currClass}-${idx}`} style={{ background: '#e2e8f0' }}>
+                                                    <td colSpan={13} style={{ padding: '7px 12px', fontWeight: 800, color: '#0f172a', fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.04em', borderTop: '2px solid #233D4D' }}>
+                                                        <i className="bi bi-mortarboard-fill me-2" style={{ color: BRAND.teal }} />
+                                                        {currClass} <span className="ms-1 text-muted" style={{ fontSize: 11, fontWeight: 600 }}>({cnt} {cnt === 1 ? 'Family' : 'Families'})</span>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        }
+                                        const famClsSec = formatClassSec(d.lead_class_name || d.covered_students?.[0]?.class_name, getFamilySectionKey(d));
+                                        rowsOut.push(
                                         <tr key={d.slip_id} style={{ background: idx % 2 === 0 ? '#fff' : '#f8fafc' }}>
                                             <td style={{ padding: '9px 12px', color: '#94a3b8', fontSize: 11 }}>{idx + 1}</td>
                                             <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
                                                 <div style={{ fontWeight: 700, color: '#0f172a' }}>{d.family_id}</div>
+                                                <div style={{ fontSize: 10, color: BRAND.teal, fontWeight: 700 }}>{famClsSec}</div>
                                                 <div style={{ fontSize: 10, color: '#64748b' }}>Slip #{d.slip_id} · {d.children_count} {d.children_count > 1 ? 'kids' : 'kid'}</div>
                                             </td>
                                             <td style={{ padding: '9px 12px', minWidth: 230 }}>
@@ -1114,7 +1232,7 @@ export default function DefaultersReportPage() {
                                                                 borderRadius: 6,
                                                                 border: isLead ? '1px solid #94a3b8' : '1px solid #e2e8f0'
                                                             }}>
-                                                                {m.student_name} <span style={{ color: isLead ? '#334155' : '#64748b', fontWeight: isLead ? 700 : 400 }}>({m.class_name})</span>
+                                                                {m.student_name} <span style={{ color: isLead ? '#334155' : '#64748b', fontWeight: isLead ? 700 : 400 }}>({formatClassSec(m.class_name, m.section_name)})</span>
                                                             </span>
                                                         );
                                                     })}
@@ -1154,8 +1272,11 @@ export default function DefaultersReportPage() {
                                                 })()}
                                             </td>
                                             <td style={{ padding: '9px 12px', borderLeft: '1px dashed #cbd5e1', background: '#fff' }} />
+                                            <td style={{ padding: '9px 12px', borderLeft: '1px dashed #cbd5e1', background: '#fff' }} />
                                         </tr>
-                                    ))}
+                                        );
+                                        return rowsOut;
+                                    })}
                                 </tbody>
                                 <tfoot>
                                     <tr style={{ background: '#eef2f7' }}>
@@ -1165,7 +1286,7 @@ export default function DefaultersReportPage() {
                                         <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 800, color: '#0369a1' }}>{fmtPKR(filteredDefaulters.reduce((s, d) => s + d.extra_due, 0))}</td>
                                         <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 800, color: BRAND.green }}>{fmtPKR(filteredDefaulters.reduce((s, d) => s + d.paid_latest, 0))}</td>
                                         <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 800, color: BRAND.red }}>{fmtPKR(filteredDefaulters.reduce((s, d) => s + d.balance_due, 0))}</td>
-                                        <td colSpan={2} />
+                                        <td colSpan={3} />
                                     </tr>
                                 </tfoot>
                             </table>
@@ -1181,11 +1302,27 @@ export default function DefaultersReportPage() {
                                         <th style={{ background: '#1a4a5e', color: '#fff', padding: '10px 12px', fontSize: 11, textTransform: 'uppercase', textAlign: 'right' }}>Fee Share</th>
                                         <th style={{ background: '#991b1b', color: '#fff', padding: '10px 12px', fontSize: 11, textTransform: 'uppercase', textAlign: 'right' }}>Family Bal Due</th>
                                         <th style={{ background: BRAND.dark, color: '#fff', padding: '10px 12px', fontSize: 11, textTransform: 'uppercase', textAlign: 'center' }}>Status</th>
-                                        <th style={{ background: '#334155', color: '#fff', padding: '10px 12px', fontSize: 11, textTransform: 'uppercase', minWidth: 170 }}>{remarksColLabel || 'Remarks / Action Notes'}</th>
+                                        <th style={{ background: '#334155', color: '#fff', padding: '10px 12px', fontSize: 11, textTransform: 'uppercase', minWidth: 140 }}>{remarksColLabel || 'Remarks / Action Notes'}</th>
+                                        <th style={{ background: '#334155', color: '#fff', padding: '10px 12px', fontSize: 11, textTransform: 'uppercase', minWidth: 140 }}>Remarks 2</th>
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {filteredStudents.map((r, idx) => (
+                                    {filteredStudents.flatMap((r, idx) => {
+                                        const currClass = (r.class_name || 'Other').trim();
+                                        const prevClass = idx > 0 ? (filteredStudents[idx - 1].class_name || 'Other').trim() : null;
+                                        const rowsOut: React.ReactNode[] = [];
+                                        if (sortBy === 'class_desc' && (idx === 0 || currClass !== prevClass)) {
+                                            const cnt = studentClassCounts.get(currClass) || 0;
+                                            rowsOut.push(
+                                                <tr key={`sgrp-${currClass}-${idx}`} style={{ background: '#e2e8f0' }}>
+                                                    <td colSpan={13} style={{ padding: '7px 12px', fontWeight: 800, color: '#0f172a', fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.04em', borderTop: '2px solid #233D4D' }}>
+                                                        <i className="bi bi-mortarboard-fill me-2" style={{ color: BRAND.teal }} />
+                                                        {currClass} <span className="ms-1 text-muted" style={{ fontSize: 11, fontWeight: 600 }}>({cnt} {cnt === 1 ? 'Student' : 'Students'})</span>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        }
+                                        rowsOut.push(
                                         <tr key={r.row_key} style={{ background: idx % 2 === 0 ? '#fff' : '#f8fafc' }}>
                                             <td style={{ padding: '9px 12px', color: '#94a3b8', fontSize: 11 }}>{idx + 1}</td>
                                             <td style={{ padding: '9px 12px', fontWeight: 600 }}>{r.admission_no || '—'}</td>
@@ -1197,7 +1334,7 @@ export default function DefaultersReportPage() {
                                             <td style={{ padding: '9px 12px', color: '#475569' }}>{r.father_name || '—'}</td>
                                             <td style={{ padding: '9px 12px', whiteSpace: 'nowrap', fontWeight: 600 }}>{r.father_phone || '—'}</td>
                                             <td style={{ padding: '9px 12px', whiteSpace: 'nowrap', fontSize: 11.5 }}>{r.family_id}</td>
-                                            <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>{r.class_name} ({r.section_name})</td>
+                                            <td style={{ padding: '9px 12px', whiteSpace: 'nowrap', fontWeight: 600 }}>{formatClassSec(r.class_name, r.section_name)}</td>
                                             <td style={{ padding: '9px 12px' }}>
                                                 {r.pending_months.map(pm => (
                                                     <span key={pm} className="badge me-1" style={{ background: '#fee2e2', color: '#991b1b', fontSize: 10 }}>{pm}</span>
@@ -1221,8 +1358,11 @@ export default function DefaultersReportPage() {
                                                 })()}
                                             </td>
                                             <td style={{ padding: '9px 12px', borderLeft: '1px dashed #cbd5e1', background: '#fff' }} />
+                                            <td style={{ padding: '9px 12px', borderLeft: '1px dashed #cbd5e1', background: '#fff' }} />
                                         </tr>
-                                    ))}
+                                        );
+                                        return rowsOut;
+                                    })}
                                 </tbody>
                                 <tfoot>
                                     <tr style={{ background: '#eef2f7' }}>
@@ -1236,7 +1376,7 @@ export default function DefaultersReportPage() {
                                             <div>{fmtPKR(dedupStudentBalanceTotal.totalDue)}</div>
                                             <div style={{ fontSize: 9.5, fontWeight: 600, color: '#64748b' }}>Unique vouchers due</div>
                                         </td>
-                                        <td colSpan={2} />
+                                        <td colSpan={3} />
                                     </tr>
                                 </tfoot>
                             </table>

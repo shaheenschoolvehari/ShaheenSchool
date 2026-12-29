@@ -1824,6 +1824,7 @@ router.get('/defaulters', async (req, res) => {
                 lead_student_name: leadMember?.student_name || latest.student_name,
                 lead_admission_no: leadMember?.admission_no || latest.admission_no,
                 lead_class_name: leadMember?.class_name || latest.class_name || '—',
+                lead_section_name: (leadMember?.section_name && leadMember.section_name !== '—') ? leadMember.section_name : ((latest.section_name && latest.section_name !== '—') ? latest.section_name : ''),
                 lead_class_rank: highestFamilyClassRank,
                 class_name: Array.from(new Set(members.map(m => `${m.class_name}${m.section_name ? ` (${m.section_name})` : ''}`))).join(', '),
                 children_count: members.length,
@@ -1876,8 +1877,18 @@ router.get('/defaulters', async (req, res) => {
             });
         });
 
-        defaulters.sort((a, b) => (b.lead_class_rank - a.lead_class_rank) || (b.balance_due - a.balance_due) || (a.father_name || '').localeCompare(b.father_name || ''));
-        studentDefaulters.sort((a, b) => (b.class_rank - a.class_rank) || (b.balance_due - a.balance_due) || (a.student_name || '').localeCompare(b.student_name || ''));
+        defaulters.sort((a, b) =>
+            (b.lead_class_rank - a.lead_class_rank) ||
+            (a.lead_section_name || '').localeCompare(b.lead_section_name || '') ||
+            (b.balance_due - a.balance_due) ||
+            (a.father_name || '').localeCompare(b.father_name || '')
+        );
+        studentDefaulters.sort((a, b) =>
+            (b.class_rank - a.class_rank) ||
+            (a.section_name || '').localeCompare(b.section_name || '') ||
+            (b.balance_due - a.balance_due) ||
+            (a.student_name || '').localeCompare(b.student_name || '')
+        );
 
         const affectedStudentIds = new Set();
         defaulters.forEach(d => d.covered_students.forEach(m => affectedStudentIds.add(m.student_id)));
