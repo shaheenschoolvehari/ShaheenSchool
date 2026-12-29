@@ -1,12 +1,13 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
+const { PKT_CURRENT_DATE_SQL, pktDateStr } = require('../utils/feeBillingHelpers');
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 const fmt = (d) => {
     if (!d) return '';
-    const dt = new Date(d);
-    return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const dt = new Date(pktDateStr(d) + 'T00:00:00+05:00');
+    return dt.toLocaleDateString('en-US', { timeZone: 'Asia/Karachi', month: 'short', day: 'numeric' });
 };
 
 /** SQL predicate ensuring a slip belongs to an active student or family with at least one active student. */
@@ -46,8 +47,8 @@ async function getExtraFeeStats() {
             FROM slip_line_items sli
             JOIN monthly_fee_slips ms ON ms.slip_id = sli.slip_id
             LEFT JOIN fee_heads fh ON fh.head_id = sli.head_id
-            WHERE (ms.month = EXTRACT(MONTH FROM CURRENT_DATE) OR (ms.months_list IS NOT NULL AND EXTRACT(MONTH FROM CURRENT_DATE)::int = ANY(ms.months_list)))
-              AND ms.year = EXTRACT(YEAR FROM CURRENT_DATE)
+            WHERE (ms.month = EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL}) OR (ms.months_list IS NOT NULL AND EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL})::int = ANY(ms.months_list)))
+              AND ms.year = EXTRACT(YEAR FROM ${PKT_CURRENT_DATE_SQL})
               AND (ms.status IS NULL OR LOWER(ms.status) NOT IN ('settled', 'satteled'))
               AND ${EXTRA_LINE_ITEM_FILTER_SQL}
         `),
@@ -205,15 +206,15 @@ router.get('/teacher', async (req, res) => {
                 )
                 SELECT c.class_name, c.class_id, sec.section_name, sec.section_id,
                        COUNT(DISTINCT s.student_id) FILTER (WHERE s.status='Active') AS total_students,
-                       COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = CURRENT_DATE AND sa.status='Present') AS present,
-                       COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = CURRENT_DATE AND sa.status='Absent')  AS absent,
-                       COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = CURRENT_DATE AND sa.status='Late')    AS late,
-                       COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = CURRENT_DATE)                         AS marked
+                       COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = ${PKT_CURRENT_DATE_SQL} AND sa.status='Present') AS present,
+                       COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = ${PKT_CURRENT_DATE_SQL} AND sa.status='Absent')  AS absent,
+                       COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = ${PKT_CURRENT_DATE_SQL} AND sa.status='Late')    AS late,
+                       COUNT(DISTINCT sa.attendance_id) FILTER (WHERE sa.attendance_date = ${PKT_CURRENT_DATE_SQL})                         AS marked
                 FROM combined_classes tca
                 JOIN classes c ON tca.class_id = c.class_id
                 JOIN sections sec ON tca.section_id = sec.section_id
                 LEFT JOIN students s ON s.class_id = c.class_id AND s.section_id = sec.section_id
-                LEFT JOIN student_attendance sa ON sa.student_id = s.student_id AND sa.attendance_date = CURRENT_DATE
+                LEFT JOIN student_attendance sa ON sa.student_id = s.student_id AND sa.attendance_date = ${PKT_CURRENT_DATE_SQL}
                 GROUP BY c.class_id, c.class_name, sec.section_id, sec.section_name
                 ORDER BY c.class_name, sec.section_name`, [emp_id])
                 : Promise.resolve({ rows: [] }),
@@ -222,7 +223,7 @@ router.get('/teacher', async (req, res) => {
             emp_id ? pool.query(`
                 SELECT status, check_in_time, check_out_time
                 FROM staff_attendance
-                WHERE employee_id=$1 AND attendance_date=CURRENT_DATE LIMIT 1`, [emp_id])
+                WHERE employee_id=$1 AND attendance_date=${PKT_CURRENT_DATE_SQL} LIMIT 1`, [emp_id])
                 : Promise.resolve({ rows: [] }),
 
             // Last 10 attendance entries made
@@ -334,13 +335,13 @@ router.get('/accountant', async (req, res) => {
         ] = await Promise.all([
             pool.query(`
                 SELECT COALESCE(SUM(amount_paid),0) AS collected
-                FROM fee_payments WHERE payment_date::date = CURRENT_DATE`),
+                FROM fee_payments WHERE payment_date::date = ${PKT_CURRENT_DATE_SQL}`),
 
             pool.query(`
                 SELECT COALESCE(SUM(amount_paid),0) AS collected
                 FROM fee_payments
-                WHERE EXTRACT(MONTH FROM payment_date)=EXTRACT(MONTH FROM CURRENT_DATE)
-                  AND EXTRACT(YEAR  FROM payment_date)=EXTRACT(YEAR  FROM CURRENT_DATE)`),
+                WHERE EXTRACT(MONTH FROM payment_date)=EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL})
+                  AND EXTRACT(YEAR  FROM payment_date)=EXTRACT(YEAR  FROM ${PKT_CURRENT_DATE_SQL})`),
 
             // Total pending fees (latest slip per account + unbilled inactive OPB, plus older unpaid slips not folded into newer slips)
             pool.query(`
@@ -406,7 +407,7 @@ router.get('/accountant', async (req, res) => {
             pool.query(`
                 SELECT payment_date::date AS date, COALESCE(SUM(amount_paid),0) AS amount
                 FROM fee_payments
-                WHERE payment_date::date >= CURRENT_DATE - INTERVAL '13 days'
+                WHERE payment_date::date >= ${PKT_CURRENT_DATE_SQL} - INTERVAL '13 days'
                 GROUP BY payment_date::date ORDER BY payment_date::date ASC`),
 
             // Recent payments (today and recent payments)
@@ -446,7 +447,7 @@ router.get('/accountant', async (req, res) => {
                 SELECT TO_CHAR(DATE_TRUNC('month', payment_date),'Mon YY') AS month_label,
                        COALESCE(SUM(amount_paid),0) AS amount
                 FROM fee_payments
-                WHERE payment_date >= CURRENT_DATE - INTERVAL '5 months'
+                WHERE payment_date >= ${PKT_CURRENT_DATE_SQL} - INTERVAL '5 months'
                 GROUP BY DATE_TRUNC('month', payment_date)
                 ORDER BY DATE_TRUNC('month', payment_date) ASC`),
 
@@ -473,8 +474,8 @@ router.get('/accountant', async (req, res) => {
                 ), 0) AS total
                 FROM monthly_fee_slips ms
                 LEFT JOIN students s ON ms.student_id = s.student_id
-                WHERE (ms.month = EXTRACT(MONTH FROM CURRENT_DATE) OR (ms.months_list IS NOT NULL AND EXTRACT(MONTH FROM CURRENT_DATE)::int = ANY(ms.months_list)))
-                  AND ms.year = EXTRACT(YEAR FROM CURRENT_DATE)
+                WHERE (ms.month = EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL}) OR (ms.months_list IS NOT NULL AND EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL})::int = ANY(ms.months_list)))
+                  AND ms.year = EXTRACT(YEAR FROM ${PKT_CURRENT_DATE_SQL})
                   AND (s.category IS NULL OR LOWER(TRIM(s.category)) != 'trusted')
                   AND (ms.status IS NULL OR LOWER(ms.status) NOT IN ('settled', 'satteled'))
                   AND ${ACTIVE_SLIP_ACCOUNT_SQL}
@@ -503,8 +504,8 @@ router.get('/accountant', async (req, res) => {
                 ), 0) AS total
                 FROM monthly_fee_slips ms
                 LEFT JOIN students s ON ms.student_id = s.student_id
-                WHERE (ms.month = EXTRACT(MONTH FROM CURRENT_DATE) OR (ms.months_list IS NOT NULL AND EXTRACT(MONTH FROM CURRENT_DATE)::int = ANY(ms.months_list)))
-                  AND ms.year = EXTRACT(YEAR FROM CURRENT_DATE)
+                WHERE (ms.month = EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL}) OR (ms.months_list IS NOT NULL AND EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL})::int = ANY(ms.months_list)))
+                  AND ms.year = EXTRACT(YEAR FROM ${PKT_CURRENT_DATE_SQL})
                   AND (s.category IS NULL OR LOWER(TRIM(s.category)) != 'trusted')
                   AND (ms.status IS NULL OR LOWER(ms.status) NOT IN ('settled', 'satteled'))
                   AND ${ACTIVE_SLIP_ACCOUNT_SQL}
@@ -515,8 +516,8 @@ router.get('/accountant', async (req, res) => {
                 SELECT COALESCE(SUM(GREATEST(0, ms.total_amount - ms.paid_amount)), 0) AS total
                 FROM monthly_fee_slips ms
                 LEFT JOIN students s ON ms.student_id = s.student_id
-                WHERE (ms.month = EXTRACT(MONTH FROM CURRENT_DATE) OR (ms.months_list IS NOT NULL AND EXTRACT(MONTH FROM CURRENT_DATE)::int = ANY(ms.months_list)))
-                  AND ms.year = EXTRACT(YEAR FROM CURRENT_DATE)
+                WHERE (ms.month = EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL}) OR (ms.months_list IS NOT NULL AND EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL})::int = ANY(ms.months_list)))
+                  AND ms.year = EXTRACT(YEAR FROM ${PKT_CURRENT_DATE_SQL})
                   AND (s.category IS NULL OR LOWER(TRIM(s.category)) != 'trusted')
                   AND (ms.status IS NULL OR LOWER(ms.status) NOT IN ('paid', 'settled', 'satteled'))
             `),
@@ -525,8 +526,8 @@ router.get('/accountant', async (req, res) => {
             pool.query(`
                 SELECT COALESCE(SUM(amount), 0) AS total
                 FROM expenses
-                WHERE EXTRACT(MONTH FROM expense_date) = EXTRACT(MONTH FROM CURRENT_DATE)
-                  AND EXTRACT(YEAR FROM expense_date) = EXTRACT(YEAR FROM CURRENT_DATE)
+                WHERE EXTRACT(MONTH FROM expense_date) = EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL})
+                  AND EXTRACT(YEAR FROM expense_date) = EXTRACT(YEAR FROM ${PKT_CURRENT_DATE_SQL})
                   AND (status IS NULL OR LOWER(status) != 'cancelled')
             `),
 
@@ -645,8 +646,8 @@ router.get('/accountant', async (req, res) => {
             pool.query(`
                 SELECT COALESCE(SUM(fp.advance_surplus), 0) AS total
                 FROM fee_payments fp
-                WHERE EXTRACT(MONTH FROM fp.payment_date) = EXTRACT(MONTH FROM CURRENT_DATE)
-                  AND EXTRACT(YEAR  FROM fp.payment_date) = EXTRACT(YEAR  FROM CURRENT_DATE)
+                WHERE EXTRACT(MONTH FROM fp.payment_date) = EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL})
+                  AND EXTRACT(YEAR  FROM fp.payment_date) = EXTRACT(YEAR  FROM ${PKT_CURRENT_DATE_SQL})
             `),
 
             // Number of Trusted Students
@@ -789,15 +790,15 @@ router.get('/', async (req, res) => {
             pool.query(`
                 SELECT COALESCE(SUM(fp.amount_paid), 0) AS collected
                 FROM fee_payments fp
-                WHERE EXTRACT(MONTH FROM fp.payment_date) = EXTRACT(MONTH FROM CURRENT_DATE)
-                  AND EXTRACT(YEAR  FROM fp.payment_date) = EXTRACT(YEAR  FROM CURRENT_DATE)
+                WHERE EXTRACT(MONTH FROM fp.payment_date) = EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL})
+                  AND EXTRACT(YEAR  FROM fp.payment_date) = EXTRACT(YEAR  FROM ${PKT_CURRENT_DATE_SQL})
             `),
 
             // 6. Today's fee collected
             pool.query(`
                 SELECT COALESCE(SUM(fp.amount_paid), 0) AS collected
                 FROM fee_payments fp
-                WHERE fp.payment_date::date = CURRENT_DATE
+                WHERE fp.payment_date::date = ${PKT_CURRENT_DATE_SQL}
             `),
 
             // 7. Today's student attendance summary
@@ -809,7 +810,7 @@ router.get('/', async (req, res) => {
                     COUNT(*) FILTER (WHERE status = 'Leave')   AS on_leave,
                     COUNT(*) AS total
                 FROM student_attendance
-                WHERE attendance_date = CURRENT_DATE
+                WHERE attendance_date = ${PKT_CURRENT_DATE_SQL}
             `),
 
             // 8. Today's staff attendance summary
@@ -820,7 +821,7 @@ router.get('/', async (req, res) => {
                     COUNT(*) FILTER (WHERE status = 'Late')    AS late,
                     COUNT(*) AS total
                 FROM staff_attendance
-                WHERE attendance_date = CURRENT_DATE
+                WHERE attendance_date = ${PKT_CURRENT_DATE_SQL}
             `),
 
             // 9. Daily fee collection last 30 days
@@ -829,7 +830,7 @@ router.get('/', async (req, res) => {
                     fp.payment_date::date          AS date,
                     COALESCE(SUM(fp.amount_paid), 0) AS amount
                 FROM fee_payments fp
-                WHERE fp.payment_date::date >= CURRENT_DATE - INTERVAL '29 days'
+                WHERE fp.payment_date::date >= ${PKT_CURRENT_DATE_SQL} - INTERVAL '29 days'
                 GROUP BY fp.payment_date::date
                 ORDER BY fp.payment_date::date ASC
             `),
@@ -843,7 +844,7 @@ router.get('/', async (req, res) => {
                     COUNT(*) FILTER (WHERE status = 'Late')    AS late,
                     COUNT(*)                                    AS total
                 FROM student_attendance
-                WHERE attendance_date >= CURRENT_DATE - INTERVAL '29 days'
+                WHERE attendance_date >= ${PKT_CURRENT_DATE_SQL} - INTERVAL '29 days'
                 GROUP BY attendance_date
                 ORDER BY attendance_date ASC
             `),
@@ -857,7 +858,7 @@ router.get('/', async (req, res) => {
                     COUNT(*) FILTER (WHERE status = 'Late')    AS late,
                     COUNT(*)                                    AS total
                 FROM staff_attendance
-                WHERE attendance_date >= CURRENT_DATE - INTERVAL '29 days'
+                WHERE attendance_date >= ${PKT_CURRENT_DATE_SQL} - INTERVAL '29 days'
                 GROUP BY attendance_date
                 ORDER BY attendance_date ASC
             `),
@@ -933,8 +934,8 @@ router.get('/', async (req, res) => {
                 ), 0) AS total
                 FROM monthly_fee_slips ms
                 LEFT JOIN students s ON ms.student_id = s.student_id
-                WHERE (ms.month = EXTRACT(MONTH FROM CURRENT_DATE) OR (ms.months_list IS NOT NULL AND EXTRACT(MONTH FROM CURRENT_DATE)::int = ANY(ms.months_list)))
-                  AND ms.year = EXTRACT(YEAR FROM CURRENT_DATE)
+                WHERE (ms.month = EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL}) OR (ms.months_list IS NOT NULL AND EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL})::int = ANY(ms.months_list)))
+                  AND ms.year = EXTRACT(YEAR FROM ${PKT_CURRENT_DATE_SQL})
                   AND (s.category IS NULL OR LOWER(TRIM(s.category)) != 'trusted')
                   AND (ms.status IS NULL OR LOWER(ms.status) NOT IN ('settled', 'satteled'))
                   AND ${ACTIVE_SLIP_ACCOUNT_SQL}
@@ -963,8 +964,8 @@ router.get('/', async (req, res) => {
                 ), 0) AS total
                 FROM monthly_fee_slips ms
                 LEFT JOIN students s ON ms.student_id = s.student_id
-                WHERE (ms.month = EXTRACT(MONTH FROM CURRENT_DATE) OR (ms.months_list IS NOT NULL AND EXTRACT(MONTH FROM CURRENT_DATE)::int = ANY(ms.months_list)))
-                  AND ms.year = EXTRACT(YEAR FROM CURRENT_DATE)
+                WHERE (ms.month = EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL}) OR (ms.months_list IS NOT NULL AND EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL})::int = ANY(ms.months_list)))
+                  AND ms.year = EXTRACT(YEAR FROM ${PKT_CURRENT_DATE_SQL})
                   AND (s.category IS NULL OR LOWER(TRIM(s.category)) != 'trusted')
                   AND (ms.status IS NULL OR LOWER(ms.status) NOT IN ('settled', 'satteled'))
                   AND ${ACTIVE_SLIP_ACCOUNT_SQL}
@@ -975,8 +976,8 @@ router.get('/', async (req, res) => {
                 SELECT COALESCE(SUM(GREATEST(0, ms.total_amount - ms.paid_amount)), 0) AS total
                 FROM monthly_fee_slips ms
                 LEFT JOIN students s ON ms.student_id = s.student_id
-                WHERE (ms.month = EXTRACT(MONTH FROM CURRENT_DATE) OR (ms.months_list IS NOT NULL AND EXTRACT(MONTH FROM CURRENT_DATE)::int = ANY(ms.months_list)))
-                  AND ms.year = EXTRACT(YEAR FROM CURRENT_DATE)
+                WHERE (ms.month = EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL}) OR (ms.months_list IS NOT NULL AND EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL})::int = ANY(ms.months_list)))
+                  AND ms.year = EXTRACT(YEAR FROM ${PKT_CURRENT_DATE_SQL})
                   AND (s.category IS NULL OR LOWER(TRIM(s.category)) != 'trusted')
                   AND (ms.status IS NULL OR LOWER(ms.status) NOT IN ('paid', 'settled', 'satteled'))
             `),
@@ -985,8 +986,8 @@ router.get('/', async (req, res) => {
             pool.query(`
                 SELECT COALESCE(SUM(amount), 0) AS total
                 FROM expenses
-                WHERE EXTRACT(MONTH FROM expense_date) = EXTRACT(MONTH FROM CURRENT_DATE)
-                  AND EXTRACT(YEAR FROM expense_date) = EXTRACT(YEAR FROM CURRENT_DATE)
+                WHERE EXTRACT(MONTH FROM expense_date) = EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL})
+                  AND EXTRACT(YEAR FROM expense_date) = EXTRACT(YEAR FROM ${PKT_CURRENT_DATE_SQL})
                   AND (status IS NULL OR LOWER(status) != 'cancelled')
             `),
 
@@ -1105,8 +1106,8 @@ router.get('/', async (req, res) => {
             pool.query(`
                 SELECT COALESCE(SUM(fp.advance_surplus), 0) AS total
                 FROM fee_payments fp
-                WHERE EXTRACT(MONTH FROM fp.payment_date) = EXTRACT(MONTH FROM CURRENT_DATE)
-                  AND EXTRACT(YEAR  FROM fp.payment_date) = EXTRACT(YEAR  FROM CURRENT_DATE)
+                WHERE EXTRACT(MONTH FROM fp.payment_date) = EXTRACT(MONTH FROM ${PKT_CURRENT_DATE_SQL})
+                  AND EXTRACT(YEAR  FROM fp.payment_date) = EXTRACT(YEAR  FROM ${PKT_CURRENT_DATE_SQL})
             `),
 
             // 20. Number of Trusted Students
@@ -1120,21 +1121,21 @@ router.get('/', async (req, res) => {
             getExtraFeeStats(),
         ]);
 
-        // ── Format chart dates ──────────────────────────────────────────────
+        // ── Format chart dates (PKT) ──────────────────────────────────────────────
         const fmt = (d) => {
             if (!d) return '';
-            const dt = new Date(d);
-            return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+            const dt = new Date(pktDateStr(d) + 'T00:00:00+05:00');
+            return dt.toLocaleDateString('en-US', { timeZone: 'Asia/Karachi', month: 'short', day: 'numeric' });
         };
 
         const feeChart = feeChartRes.rows.map(r => ({
-            date: r.date instanceof Date ? r.date.toISOString().split('T')[0] : String(r.date),
+            date: pktDateStr(r.date),
             label: fmt(r.date),
             amount: parseFloat(r.amount) || 0,
         }));
 
         const studentAttChart = studentAttChartRes.rows.map(r => ({
-            date: r.date instanceof Date ? r.date.toISOString().split('T')[0] : String(r.date),
+            date: pktDateStr(r.date),
             label: fmt(r.date),
             present: parseInt(r.present) || 0,
             absent: parseInt(r.absent) || 0,
@@ -1143,7 +1144,7 @@ router.get('/', async (req, res) => {
         }));
 
         const staffAttChart = staffAttChartRes.rows.map(r => ({
-            date: r.date instanceof Date ? r.date.toISOString().split('T')[0] : String(r.date),
+            date: pktDateStr(r.date),
             label: fmt(r.date),
             present: parseInt(r.present) || 0,
             absent: parseInt(r.absent) || 0,
@@ -1202,7 +1203,7 @@ router.get('/attendance-details', async (req, res) => {
         const { type, status, class_id, section_id } = req.query;
         if (!type || !status) return res.status(400).json({ error: 'Missing type or status' });
 
-        const targetDate = new Date().toISOString().split('T')[0];
+        const targetDate = pktDateStr();
 
         if (type === 'student') {
             let sql = `
@@ -1259,7 +1260,7 @@ router.get('/daily-fee-receipts', async (req, res) => {
     try {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
         const { date } = req.query;
-        const targetDate = date || new Date().toISOString().split('T')[0];
+        const targetDate = date || pktDateStr();
 
         const statsQuery = pool.query(
             `SELECT 
@@ -1269,7 +1270,7 @@ router.get('/daily-fee-receipts', async (req, res) => {
                 COUNT(CASE WHEN is_printed IS NOT TRUE THEN 1 END) as unprinted_count,
                 COALESCE(SUM(amount_paid), 0) as total_amount
              FROM fee_payments
-             WHERE (payment_date::date = $1::date OR created_at::date = $1::date)`,
+             WHERE (payment_date::date = $1::date OR (created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Karachi')::date = $1::date)`,
             [targetDate]
         );
 

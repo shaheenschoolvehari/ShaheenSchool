@@ -178,14 +178,24 @@ function getPktYear(dateStr?: string | null): string | null {
     }).format(d).slice(0, 4);
 }
 
-function fmt(n: number) { return `PKR ${Number(n || 0).toLocaleString('en-PK')}`; }
-function fmtDate(d: string | null) {
-    if (!d) return '—'; return new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+function getTodayDateStr() {
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Karachi',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).format(new Date());
 }
 
-function getTodayDateStr() {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function getPktYearMonth(): { year: number; month: number } {
+    const [y, m] = getTodayDateStr().split('-').map(Number);
+    return { year: y, month: m };
+}
+
+function fmt(n: number) { return `PKR ${Number(n || 0).toLocaleString('en-PK')}`; }
+function fmtDate(d: string | null) {
+    if (!d) return '—';
+    return new Date(d).toLocaleDateString('en-GB', { timeZone: 'Asia/Karachi', day: '2-digit', month: 'short', year: 'numeric' });
 }
 
 function StatusBadge({ status }: { status: string }) {
@@ -294,8 +304,8 @@ export default function CollectFeePage() {
     const [classes, setClasses] = useState<{ class_id: number; class_name: string }[]>([]);
     const { hasPermission } = useAuth();
     const [selectedClass, setSelectedClass] = useState('');
-    const [year, setYear] = useState(new Date().getFullYear().toString());
-    const [selectedMonth, setSelectedMonth] = useState<string>((new Date().getMonth() + 1).toString());
+    const [year, setYear] = useState(() => String(getPktYearMonth().year));
+    const [selectedMonth, setSelectedMonth] = useState<string>(() => String(getPktYearMonth().month));
     const [availableMonths, setAvailableMonths] = useState<{ value: string; label: string; months: number[]; year?: number }[]>([]);
     const [classAvailableMonths, setClassAvailableMonths] = useState<{ value: string; label: string; months: number[]; year?: number }[]>([]);
     const [academicYears, setAcademicYears] = useState<{ id: number; year_name: string; is_active: boolean }[]>([]);
@@ -440,7 +450,7 @@ export default function CollectFeePage() {
                 }
 
                 let currentActiveYear: any = null;
-                let resolvedYear = new Date().getFullYear().toString();
+                let resolvedYear = String(getPktYearMonth().year);
 
                 if (yearsRes.status === 'fulfilled' && Array.isArray(yearsRes.value)) {
                     setAcademicYears(yearsRes.value);
@@ -2046,8 +2056,8 @@ export default function CollectFeePage() {
             return;
         }
 
-        const dateStr = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-        const timeStr = new Date().toLocaleTimeString('en-PK', { hour: '2-digit', minute: '2-digit' });
+        const dateStr = new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Karachi', day: '2-digit', month: 'short', year: 'numeric' });
+        const timeStr = new Date().toLocaleTimeString('en-PK', { timeZone: 'Asia/Karachi', hour: '2-digit', minute: '2-digit' });
 
         let totalBill = 0;
         let totalPaid = 0;
@@ -3623,7 +3633,7 @@ export default function CollectFeePage() {
                                                                         if (item.fine_after_day && parseInt(item.fine_after_day) > 0) {
                                                                             cutoff.setDate(parseInt(item.fine_after_day));
                                                                         }
-                                                                        const pDate = new Date(payDate || new Date().toISOString().split('T')[0]);
+                                                                        const pDate = new Date(payDate || getTodayDateStr());
                                                                         if (pDate <= cutoff) {
                                                                             isFineDatePassed = false;
                                                                         }

@@ -5,6 +5,33 @@
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/** SQL expression for today's calendar date in Pakistan Standard Time (Asia/Karachi, UTC+5). */
+const PKT_CURRENT_DATE_SQL = "(NOW() AT TIME ZONE 'Asia/Karachi')::date";
+
+/** Formats a Date or ISO/YYYY-MM-DD string as 'YYYY-MM-DD' in Asia/Karachi (PKT). */
+function pktDateStr(dateVal = null) {
+    if (typeof dateVal === 'string') {
+        const trimmed = dateVal.trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+        if (/^\d{4}-\d{2}-\d{2}\s/.test(trimmed)) return trimmed.slice(0, 10);
+    }
+    const d = dateVal ? new Date(dateVal) : new Date();
+    const valid = isNaN(d.getTime()) ? new Date() : d;
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Karachi',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).format(valid);
+}
+
+/** Extracts { year, month (1-12), day } in Asia/Karachi (PKT). */
+function pktYearMonth(dateVal = null) {
+    const s = pktDateStr(dateVal);
+    const [y, m, d] = s.split('-').map(Number);
+    return { year: y, month: m, day: d };
+}
+
 const CLASS_SENIORITY_ORDER = `
     CASE
         WHEN c.class_name ILIKE '%Nursery%' THEN -1
@@ -715,6 +742,9 @@ async function applyArrearsSettlementOnReactivation(client, {
 
 module.exports = {
     MONTH_NAMES,
+    PKT_CURRENT_DATE_SQL,
+    pktDateStr,
+    pktYearMonth,
     CLASS_SENIORITY_ORDER,
     getClassSeniorityRank,
     isTuitionHeadName,
