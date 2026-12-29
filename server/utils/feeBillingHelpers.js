@@ -123,11 +123,49 @@ function computeSlipTotalAndStatus({ lineItems = [], paidAmount = 0, isTrusted =
 }
 
 /**
+ * Extracts calendar { year, month } (month 1-12) without UTC/local midnight drift.
+ */
+function extractCalendarYearMonth(dateVal, textVal = null) {
+    if (textVal && typeof textVal === 'string') {
+        const m = textVal.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m) return { year: parseInt(m[1], 10), month: parseInt(m[2], 10) };
+    }
+    if (typeof dateVal === 'string') {
+        const trimmed = dateVal.trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+            const parts = trimmed.split('-').map(Number);
+            return { year: parts[0], month: parts[1] };
+        }
+        const pkStr = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Karachi',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit'
+        }).format(new Date(trimmed));
+        const parts = pkStr.split('-').map(Number);
+        return { year: parts[0], month: parts[1] };
+    }
+    if (dateVal instanceof Date && !isNaN(dateVal.getTime())) {
+        const pkStr = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Karachi',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit'
+        }).format(dateVal);
+        const parts = pkStr.split('-').map(Number);
+        return { year: parts[0], month: parts[1] };
+    }
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() + 1 };
+}
+
+/**
  * Retrieves the currently active academic year (auto-activating first year if none set).
  */
 async function getActiveAcademicYear(clientPool) {
     let yearRes = await clientPool.query(
-        `SELECT id, year_name, is_active, status, start_date, end_date
+        `SELECT id, year_name, is_active, status, start_date, end_date,
+                start_date::text AS start_date_str, end_date::text AS end_date_str
          FROM academic_years
          WHERE is_active = TRUE OR status = 'active'
          ORDER BY id ASC
@@ -136,7 +174,8 @@ async function getActiveAcademicYear(clientPool) {
 
     if (yearRes.rows.length === 0) {
         yearRes = await clientPool.query(
-            `SELECT id, year_name, is_active, status, start_date, end_date
+            `SELECT id, year_name, is_active, status, start_date, end_date,
+                    start_date::text AS start_date_str, end_date::text AS end_date_str
              FROM academic_years
              ORDER BY id ASC
              LIMIT 1`
@@ -158,13 +197,13 @@ function buildAcademicMonthsMap(yearRow, referenceDate = new Date()) {
     const validMonthMap = new Map();
     const monthsList = [];
 
-    if (yearRow && yearRow.start_date && yearRow.end_date) {
-        const startD = new Date(yearRow.start_date);
-        const endD = new Date(yearRow.end_date);
-        let cY = startD.getFullYear();
-        let cM = startD.getMonth() + 1;
-        const eY = endD.getFullYear();
-        const eM = endD.getMonth() + 1;
+    if (yearRow && (yearRow.start_date_str || yearRow.start_date) && (yearRow.end_date_str || yearRow.end_date)) {
+        const startYM = extractCalendarYearMonth(yearRow.start_date, yearRow.start_date_str);
+        const endYM = extractCalendarYearMonth(yearRow.end_date, yearRow.end_date_str);
+        let cY = startYM.year;
+        let cM = startYM.month;
+        const eY = endYM.year;
+        const eM = endYM.month;
 
         let iter = 0;
         while ((cY < eY || (cY === eY && cM <= eM)) && iter < 24) {
@@ -685,6 +724,7 @@ module.exports = {
     computeSlipTotalAndStatus,
     getActiveAcademicYear,
     buildAcademicMonthsMap,
+    extractCalendarYearMonth,
     getClassFeePlan,
     determineFamilyLead,
     shiftFamilySlipsLead,

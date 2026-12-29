@@ -43,6 +43,25 @@ interface AcademicMonthOption {
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const API = process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.com";
 
+const parsePktYearMonth = (dateStr?: string | null) => {
+    if (!dateStr) return null;
+    const trimmed = String(dateStr).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+        const [y, m] = trimmed.split('-').map(Number);
+        return { year: y, monthIndex: m - 1 };
+    }
+    const d = new Date(trimmed);
+    if (isNaN(d.getTime())) return null;
+    const pkDate = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Karachi',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).format(d);
+    const [y, m] = pkDate.split('-').map(Number);
+    return { year: y, monthIndex: m - 1 };
+};
+
 
 
 export default function FeeGeneratePage() {
@@ -100,7 +119,8 @@ export default function FeeGeneratePage() {
             if (data && data.id) {
                 setActiveYear(data);
                 setSelectedAcademicYear(data.id.toString());
-                const startY = data.start_date ? new Date(data.start_date).getFullYear().toString() : (data.year_name ? data.year_name.split('-')[0].trim() : new Date().getFullYear().toString());
+                const startYM = parsePktYearMonth(data.start_date);
+                const startY = startYM ? startYM.year.toString() : (data.year_name ? data.year_name.split('-')[0].trim() : new Date().getFullYear().toString());
                 if (startY && !isNaN(parseInt(startY))) {
                     setSelectedYear(startY);
                 }
@@ -153,13 +173,26 @@ export default function FeeGeneratePage() {
             }));
         }
 
-        const startDate = new Date(activeYear.start_date);
-        const endDate = new Date(activeYear.end_date);
+        const startYM = parsePktYearMonth(activeYear.start_date);
+        const endYM = parsePktYearMonth(activeYear.end_date);
+        if (!startYM || !endYM) {
+            const curY = activeYear.year_name && !isNaN(parseInt(activeYear.year_name))
+                ? parseInt(activeYear.year_name)
+                : new Date().getFullYear();
+            return Array.from({ length: 12 }, (_, i) => ({
+                monthNumber: i + 1,
+                year: curY,
+                monthName: MONTH_NAMES[i],
+                shortName: SHORT_NAMES[i],
+                val: (i + 1).toString(),
+                label: SHORT_NAMES[i]
+            }));
+        }
 
-        let startYear = startDate.getFullYear();
-        let startMonth = startDate.getMonth(); // 0-indexed
-        let endYear = endDate.getFullYear();
-        let endMonth = endDate.getMonth(); // 0-indexed
+        const startYear = startYM.year;
+        const startMonth = startYM.monthIndex; // 0-indexed
+        const endYear = endYM.year;
+        const endMonth = endYM.monthIndex; // 0-indexed
 
         const list: AcademicMonthOption[] = [];
         let curY = startYear;
@@ -208,6 +241,10 @@ export default function FeeGeneratePage() {
     // viewMonth: first selected month always defined so we can show combined slips after generation
     const sortedSelectedMonths = [...selectedMonths].sort((a, b) => parseInt(a) - parseInt(b));
     const viewMonth = sortedSelectedMonths[0] ?? null;
+    const effectiveYear = useMemo(() => {
+        const matched = academicMonths.find(m => m.val === sortedSelectedMonths[0]);
+        return matched ? matched.year.toString() : selectedYear;
+    }, [academicMonths, sortedSelectedMonths, selectedYear]);
 
     const toggleMonth = (m: string) => {
         setSelectedMonths(prev =>
@@ -218,8 +255,10 @@ export default function FeeGeneratePage() {
     const fetchGeneratedMonths = async () => {
         if (!selectedClass || !selectedYear) { setGeneratedMonths([]); setGeneratedGroups([]); return; }
         try {
-            const yrParam = selectedAcademicYear ? `&academic_year_id=${selectedAcademicYear}` : '';
-            const r = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.com"}/fee-slips/available-months?year=${selectedYear}&class_id=${selectedClass}${yrParam}`);
+            const url = selectedAcademicYear
+                ? `${process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.com"}/fee-slips/available-months?class_id=${selectedClass}&academic_year_id=${selectedAcademicYear}`
+                : `${process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.com"}/fee-slips/available-months?year=${selectedYear}&class_id=${selectedClass}`;
+            const r = await fetch(url);
             const data = await r.json();
             if (data.months) {
                 setGeneratedGroups(data.months);
@@ -233,7 +272,7 @@ export default function FeeGeneratePage() {
     };
 
     const fetchSlips = async () => {
-        if (!selectedClass || selectedMonths.length === 0 || !selectedYear) { setSlips([]); setStats(null); return; }
+        if (!selectedClass || selectedMonths.length === 0 || !effectiveYear) { setSlips([]); setStats(null); return; }
 
         // Find if the currently selected months EXACTLY match a generated group
         let fetchMonthValue = sortedSelectedMonths[0] ?? null;
@@ -248,7 +287,7 @@ export default function FeeGeneratePage() {
         setLoadingSlips(true);
         try {
             const yrParam = selectedAcademicYear ? `&academic_year_id=${selectedAcademicYear}` : '';
-            const r = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.com"}/fee-slips?class_id=${selectedClass}&month=${fetchMonthValue}&year=${selectedYear}${yrParam}`);
+            const r = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.com"}/fee-slips?class_id=${selectedClass}&month=${fetchMonthValue}&year=${effectiveYear}${yrParam}`);
             const data = await r.json();
             setSlips(data.slips || []);
             setStats(data.stats || null);
@@ -257,10 +296,10 @@ export default function FeeGeneratePage() {
     };
 
     useEffect(() => {
-        if (selectedClass && selectedYear) {
+        if (selectedClass && effectiveYear) {
             fetchSlips();
         }
-    }, [selectedClass, selectedMonths, selectedYear, selectedAcademicYear]);
+    }, [selectedClass, selectedMonths, effectiveYear, selectedAcademicYear, generatedGroups]);
 
     useEffect(() => {
         if (selectedClass && selectedYear) {
@@ -371,7 +410,7 @@ export default function FeeGeneratePage() {
         );
         if (matchingGroup) fetchMonthValue = matchingGroup.value;
 
-        await fetch(`${API}/fee-slips/class/${selectedClass}/month/${fetchMonthValue}/year/${selectedYear}`, { method: 'DELETE' });
+        await fetch(`${API}/fee-slips/class/${selectedClass}/month/${fetchMonthValue}/year/${effectiveYear}`, { method: 'DELETE' });
         fetchSlips();
         fetchGeneratedMonths();
     };
@@ -387,7 +426,7 @@ export default function FeeGeneratePage() {
             if (matchingGroup) fetchMonthValue = matchingGroup.value;
 
             const r = await fetch(
-                `${API}/fee-slips/class/${selectedClass}/month/${fetchMonthValue}/year/${selectedYear}`,
+                `${API}/fee-slips/class/${selectedClass}/month/${fetchMonthValue}/year/${effectiveYear}`,
                 { method: 'DELETE' }
             );
             const data = await r.json();
@@ -737,8 +776,8 @@ export default function FeeGeneratePage() {
                             <h6 className="mb-0 fw-bold" style={{ color: 'var(--primary-dark)' }}>
                                 {className
                                     ? sortedSelectedMonths.length === 1
-                                        ? `${className} ${MONTHS[parseInt(sortedSelectedMonths[0]) - 1]} ${selectedYear}`
-                                        : `${className} ${MONTHS[parseInt(sortedSelectedMonths[0]) - 1]} + ${MONTHS[parseInt(sortedSelectedMonths[sortedSelectedMonths.length - 1]) - 1]} ${selectedYear} (combined)`
+                                        ? `${className} ${MONTHS[parseInt(sortedSelectedMonths[0]) - 1]} ${effectiveYear}`
+                                        : `${className} ${MONTHS[parseInt(sortedSelectedMonths[0]) - 1]} + ${MONTHS[parseInt(sortedSelectedMonths[sortedSelectedMonths.length - 1]) - 1]} ${effectiveYear} (combined)`
                                     : 'Select a class to view slips'}
                             </h6>
                             {slips.length > 0 && (
@@ -944,7 +983,7 @@ export default function FeeGeneratePage() {
                                             {sortedSelectedMonths.length === 1
                                                 ? MONTHS[parseInt(sortedSelectedMonths[0]) - 1]
                                                 : `${MONTHS[parseInt(sortedSelectedMonths[0]) - 1]} – ${MONTHS[parseInt(sortedSelectedMonths[sortedSelectedMonths.length - 1]) - 1]}`
-                                            } {selectedYear}
+                                            } {effectiveYear}
                                         </div>
                                         <div className="mt-2 d-flex gap-3">
                                             <span className="text-danger small"><i className="bi bi-x-circle-fill me-1"></i>{stats?.unpaid_count || 0} unpaid</span>
