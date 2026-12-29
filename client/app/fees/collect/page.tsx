@@ -230,11 +230,18 @@ function getClassRank(className?: string, classList?: { class_id: number; class_
 
 function normalizeSlips(rawSlips: any[]): SlipRow[] {
     return (rawSlips || []).map((s: any) => {
-        const isTrusted = Boolean(
-            s.is_trusted ||
-            (s.category && s.category.trim().toLowerCase().includes('trust')) ||
-            (s.family_members && s.family_members.length > 0 && s.family_members.every((m: any) => (m.category || '').toLowerCase().includes('trust')))
-        );
+        const isTrustedCat = (cat?: string) => {
+            const c = (cat || '').trim().toLowerCase();
+            return c === 'trusted' || c === 'trusted category';
+        };
+        let isTrusted = false;
+        if (s.family_members && s.family_members.length > 0) {
+            const active = s.family_members.filter((m: any) => (m.status || 'Active').toLowerCase() === 'active');
+            const cohort = active.length > 0 ? active : s.family_members;
+            isTrusted = cohort.every((m: any) => isTrustedCat(m.category));
+        } else {
+            isTrusted = Boolean(s.is_trusted) || isTrustedCat(s.category);
+        }
 
         if (isTrusted) {
             let nonTuitionTotal = 0;
@@ -573,11 +580,18 @@ export default function CollectFeePage() {
     // Helper to calculate initial head pay values
     const calculateInitialHeads = (targetSlip: SlipRow, currentPayDate: string) => {
         const initialHeads: Record<string, string> = {};
-        const isTrusted = Boolean(
-            (targetSlip as any).is_trusted ||
-            (targetSlip.category && targetSlip.category.trim().toLowerCase() === 'trusted') ||
-            (targetSlip.family_members && targetSlip.family_members.length > 0 && targetSlip.family_members.every((m: any) => (m.category || '').toLowerCase() === 'trusted'))
-        );
+        const isTrustedCat = (cat?: string) => {
+            const c = (cat || '').trim().toLowerCase();
+            return c === 'trusted' || c === 'trusted category';
+        };
+        let isTrusted = false;
+        if (targetSlip.family_members && targetSlip.family_members.length > 0) {
+            const active = targetSlip.family_members.filter((m: any) => (m.status || 'Active').toLowerCase() === 'active');
+            const cohort = active.length > 0 ? active : targetSlip.family_members;
+            isTrusted = cohort.every((m: any) => isTrustedCat(m.category));
+        } else {
+            isTrusted = Boolean((targetSlip as any).is_trusted) || isTrustedCat(targetSlip.category);
+        }
 
         if (targetSlip.line_items && targetSlip.line_items.length > 0) {
             targetSlip.line_items.forEach((item: any) => {
@@ -1761,12 +1775,22 @@ export default function CollectFeePage() {
                 }
             }
 
-            const isTrustedGroup = Boolean(
-                (g.family_members && g.family_members.length > 0 && g.family_members.every((m: any) => (m.category || '').toLowerCase().includes('trust'))) ||
-                ((g.latest_slip?.category || '').toLowerCase().includes('trust')) ||
-                ((g.latest_unpaid as any)?.is_trusted) ||
-                g.is_trusted
-            );
+            const isTrustedCat = (cat?: string) => {
+                const c = (cat || '').trim().toLowerCase();
+                return c === 'trusted' || c === 'trusted category';
+            };
+            const memberList = g.family_members || [];
+            let isTrustedGroup = false;
+            if (memberList.length > 0) {
+                const activeMembers = memberList.filter((m: any) => (m.status || 'Active').toLowerCase() === 'active');
+                const cohort = activeMembers.length > 0 ? activeMembers : memberList;
+                isTrustedGroup = cohort.every((m: any) => isTrustedCat(m.category));
+            } else {
+                isTrustedGroup = Boolean(
+                    (g.latest_slip as any)?.is_trusted ||
+                    isTrustedCat(g.latest_slip?.category)
+                );
+            }
             g.is_trusted = isTrustedGroup;
 
             // Find any slip with a positive unpaid balance
@@ -1805,7 +1829,7 @@ export default function CollectFeePage() {
 
             // Primary status categorization
             // Families with prior advance adjusted or wallet advance + remaining balance > 0 are classified as 'partial' instead of 'unpaid'
-            if (isTrustedSettled || isSettledStatus) {
+            if (isTrustedGroup && (isTrustedSettled || isSettledStatus)) {
                 g.status = 'satteled';
             } else if (hasAdvance && g.balance <= 0) {
                 g.status = 'advanced';
@@ -2073,9 +2097,7 @@ export default function CollectFeePage() {
     const totalDue = stats ? Math.max(0, stats.total_amount - stats.paid_amount) : 0;
     const collectionPct = stats && stats.total_amount > 0 ? Math.min(100, Math.max(0, Math.round((stats.paid_amount / stats.total_amount) * 100))) : 0;
 
-    const isModalSlipSettled = activeSlip ? (
-        parseFloat(activeSlip.total_amount as any || 0) <= 0
-    ) : false;
+    const isModalSlipSettled = !!(activeSlip && (activeSlip as any).is_trusted && parseFloat(activeSlip.total_amount as any || 0) <= 0);
     const modalSlipBalance = isModalSlipSettled ? 0 : (activeSlip ? Math.max(0, parseFloat(activeSlip.total_amount as any || 0) - parseFloat(activeSlip.paid_amount as any || 0)) : 0);
 
     return (
@@ -2714,7 +2736,10 @@ export default function CollectFeePage() {
                                     {slipPickerGroup.slips.length > 1 && (() => {
                                         const sortedSlips = [...slipPickerGroup.slips].sort((a, b) => (a.year - b.year) || (a.month - b.month));
                                         const latestSlip = sortedSlips[sortedSlips.length - 1];
-                                        const isSettled = ['satteled', 'settled'].includes((latestSlip?.status || '').toLowerCase()) || Boolean(slipPickerGroup.is_trusted);
+                                        const isSettled = Boolean(slipPickerGroup.is_trusted) && (
+                                            ['satteled', 'settled'].includes((latestSlip?.status || '').toLowerCase()) ||
+                                            parseFloat(latestSlip?.total_amount as any || 0) <= 0
+                                        );
 
                                         const totalPaid = slipPickerGroup.slips.reduce((s, sl) => s + parseFloat(sl.paid_amount as any || 0), 0);
                                         const totalPending = isSettled ? 0 : Math.max(0, parseFloat(latestSlip.total_amount as any || 0) - parseFloat(latestSlip.paid_amount as any || 0));
@@ -3200,11 +3225,18 @@ export default function CollectFeePage() {
 
                                                                 const elements: any[] = [];
                                                                 let keyIdx = 0;
-                                                                const isTrustedSlip = Boolean(
-                                                                    (activeSlip as any).is_trusted ||
-                                                                    (activeSlip.category && activeSlip.category.trim().toLowerCase() === 'trusted') ||
-                                                                    (activeSlip.family_members && activeSlip.family_members.length > 0 && activeSlip.family_members.every((m: any) => (m.category || '').toLowerCase() === 'trusted'))
-                                                                );
+                                                                const isTrustedCat = (cat?: string) => {
+                                                                    const c = (cat || '').trim().toLowerCase();
+                                                                    return c === 'trusted' || c === 'trusted category';
+                                                                };
+                                                                let isTrustedSlip = false;
+                                                                if (activeSlip.family_members && activeSlip.family_members.length > 0) {
+                                                                    const activeMem = activeSlip.family_members.filter((m: any) => (m.status || 'Active').toLowerCase() === 'active');
+                                                                    const cohort = activeMem.length > 0 ? activeMem : activeSlip.family_members;
+                                                                    isTrustedSlip = cohort.every((m: any) => isTrustedCat(m.category));
+                                                                } else {
+                                                                    isTrustedSlip = Boolean((activeSlip as any).is_trusted) || isTrustedCat(activeSlip.category);
+                                                                }
 
                                                                 if (tItem || pbItem) {
                                                                     const tAmtB = parseFloat(tItem?.amount || 0);

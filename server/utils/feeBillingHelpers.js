@@ -85,12 +85,17 @@ function isFineHeadName(headName) {
  * Mixed families (e.g. Trusted lead + Normal sibling) are NOT trusted.
  */
 function evaluateMembersTrusted(members = [], fallbackCategory = '') {
+    const isTrustedCat = (cat) => {
+        const c = String(cat || '').trim().toLowerCase();
+        return c === 'trusted' || c === 'trusted category';
+    };
     if (Array.isArray(members) && members.length > 0) {
         const activeMembers = members.filter(m => (m.status || 'Active').trim().toLowerCase() === 'active');
         const cohort = activeMembers.length > 0 ? activeMembers : members;
-        return cohort.every(m => (m.category || '').trim().toLowerCase().includes('trust'));
+        if (cohort.length === 0) return false;
+        return cohort.every(m => isTrustedCat(m.category));
     }
-    return (fallbackCategory || '').trim().toLowerCase().includes('trust');
+    return isTrustedCat(fallbackCategory);
 }
 
 /**
@@ -108,7 +113,7 @@ function computeSlipTotalAndStatus({ lineItems = [], paidAmount = 0, isTrusted =
     const roundedTotal = Math.max(0, parseFloat(total.toFixed(2)));
     let status = 'unpaid';
     if (roundedTotal <= 0) {
-        status = 'satteled';
+        status = isTrusted ? 'satteled' : 'paid';
     } else if (paid >= roundedTotal) {
         status = 'paid';
     } else if (paid > 0) {

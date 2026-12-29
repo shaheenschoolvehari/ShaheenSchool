@@ -662,7 +662,7 @@ router.post('/generate', async (req, res) => {
                             SELECT 1 FROM students s3
                             WHERE s3.family_id = s.family_id
                               AND LOWER(COALESCE(s3.status, 'Active')) = 'active'
-                              AND LOWER(COALESCE(s3.category, 'Normal')) NOT LIKE '%trust%'
+                              AND LOWER(TRIM(COALESCE(s3.category, 'Normal'))) NOT IN ('trusted', 'trusted category')
                         ) AS is_all_trusted,
                         c.class_id AS sort_class_id
                  FROM students s
@@ -808,7 +808,7 @@ router.post('/generate', async (req, res) => {
             );
             if (existing.rows.length > 0) { skippedCount++; continue; }
 
-            const isSoloTrusted = (student.category || '').trim().toLowerCase().includes('trust');
+            const isSoloTrusted = evaluateMembersTrusted([], student.category);
             const personalFee = parseFloat(student.personal_monthly_fee) || parseFloat(student.family_fee) || 0;
             const lineItems = buildLineItems(personalFee, 1, isSoloTrusted);
 
@@ -1131,9 +1131,9 @@ const syncTrustedSlipsState = async () => {
                     SELECT 1 FROM students s_non
                     WHERE s_non.family_id = mfs.family_id
                       AND LOWER(COALESCE(s_non.status, 'Active')) = 'active'
-                      AND LOWER(COALESCE(s_non.category, 'Normal')) NOT LIKE '%trust%'
+                      AND LOWER(TRIM(COALESCE(s_non.category, 'Normal'))) NOT IN ('trusted', 'trusted category')
                 ))
-                OR ((mfs.is_family_slip IS NOT TRUE OR mfs.family_id IS NULL) AND LOWER(COALESCE(s.category, 'Normal')) LIKE '%trust%')
+                OR ((mfs.is_family_slip IS NOT TRUE OR mfs.family_id IS NULL) AND LOWER(TRIM(COALESCE(s.category, 'Normal'))) IN ('trusted', 'trusted category'))
             )
             GROUP BY mfs.slip_id, mfs.paid_amount, s.category, mfs.is_family_slip, mfs.family_id
         `);
@@ -1300,7 +1300,7 @@ router.get('/', async (req, res) => {
             }
             r.is_trusted = r.family_id
                 ? evaluateMembersTrusted(r.family_members, r.category)
-                : (r.category || '').trim().toLowerCase().includes('trust');
+                : evaluateMembersTrusted([], r.category);
 
             const slipAdvAdj = parseFloat(r.advance_adjusted || 0);
             const slipAdvBal = parseFloat(r.advance_balance || 0);
@@ -2153,7 +2153,7 @@ router.get('/:id', async (req, res) => {
         }
         r.is_trusted = r.family_id
             ? evaluateMembersTrusted(familyMembers, r.category)
-            : (r.category || '').trim().toLowerCase().includes('trust');
+            : evaluateMembersTrusted([], r.category);
         r.family_members = familyMembers;
 
         if (r.is_trusted) {
@@ -2270,7 +2270,7 @@ router.post('/:id/pay', async (req, res) => {
             const fmRes = await client.query(`SELECT category, status FROM students WHERE family_id = $1`, [cur.family_id]);
             isTrustedSlip = evaluateMembersTrusted(fmRes.rows, stuCatRes.rows[0]?.category || '');
         } else {
-            isTrustedSlip = (stuCatRes.rows[0]?.category || '').trim().toLowerCase().includes('trust');
+            isTrustedSlip = evaluateMembersTrusted([], stuCatRes.rows[0]?.category || '');
         }
 
         let effectiveTotal = parseFloat(cur.total_amount);
@@ -3366,7 +3366,7 @@ router.post('/:id/extra-charge', async (req, res) => {
 
         const isTrustedSlip = slip.is_family_slip && effectiveFamilyId
             ? evaluateMembersTrusted(familyMembers, slip.student_category)
-            : (slip.student_category || '').trim().toLowerCase().includes('trust');
+            : evaluateMembersTrusted([], slip.student_category);
 
         const { totalAmount: newTotalAmount, status: newStatus } = computeSlipTotalAndStatus({
             lineItems: updatedItemsRes.rows,
@@ -3528,7 +3528,7 @@ router.delete('/:id/line-items/:item_id', async (req, res) => {
         }
         const isTrustedSlip = slip.is_family_slip && effectiveFamilyId
             ? evaluateMembersTrusted(familyMembers, slip.student_category)
-            : (slip.student_category || '').trim().toLowerCase().includes('trust');
+            : evaluateMembersTrusted([], slip.student_category);
 
         const { totalAmount: newTotalAmount, status: newStatus } = computeSlipTotalAndStatus({
             lineItems: remainingItemsRes.rows,
@@ -3569,7 +3569,7 @@ router.get('/family-summary/:student_id', async (req, res) => {
         if (famRes.rows.length === 0) return res.status(404).json({ error: 'Student not found' });
 
         const family_id = famRes.rows[0].family_id;
-        let isFamilyAllTrusted = (famRes.rows[0].category || '').trim().toLowerCase().includes('trust');
+        let isFamilyAllTrusted = evaluateMembersTrusted([], famRes.rows[0].category);
         if (family_id) {
             const fmCatRes = await pool.query('SELECT category, status FROM students WHERE family_id = $1', [family_id]);
             isFamilyAllTrusted = evaluateMembersTrusted(fmCatRes.rows, famRes.rows[0].category || '');
