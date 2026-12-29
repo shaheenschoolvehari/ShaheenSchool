@@ -81,6 +81,14 @@ interface NextMonthRow {
   note: string;
 }
 
+interface ClassPlanHead {
+  head_id: number;
+  head_name: string;
+  head_type?: string;
+  default_amount: number;
+  suggested_amount: number;
+}
+
 interface Ledger {
   ledger_id: number;
   student_id: number;
@@ -113,6 +121,14 @@ interface Ledger {
   annual_slip_status?: string | null;
   pending_adjustments?: PendingAdjustment[];
   monthly_slips?: MonthlySlipSummary[];
+  has_generated_slips_in_class?: boolean;
+  active_billing_period?: { month: number; year: number };
+  next_coming_period?: { month: number; year: number };
+  admission_period?: { month: number; year: number } | null;
+  is_admission_month_closed?: boolean;
+  wallet_summary?: { advance_balance: number; opb_remaining: number };
+  class_plan_name?: string | null;
+  class_plan_heads?: ClassPlanHead[];
   admission_date: string;
   last_payment_date?: string | null;
   last_payment_id?: number | null;
@@ -710,8 +726,11 @@ export default function AdmissionFeePage() {
       ? String(ledger.monthly_fee)
       : (tuitionMatch && Number(tuitionMatch.default_amount) > 0 ? String(tuitionMatch.default_amount) : "");
     const pk = getPktYearMonth();
-    const nextM = pk.month === 12 ? 1 : pk.month + 1;
-    const nextY = pk.month === 12 ? pk.year + 1 : pk.year;
+    const activePeriod = ledger.active_billing_period || { month: pk.month, year: pk.year };
+    const nextPeriod = ledger.next_coming_period || {
+      month: activePeriod.month === 12 ? 1 : activePeriod.month + 1,
+      year: activePeriod.month === 12 ? activePeriod.year + 1 : activePeriod.year,
+    };
 
     return {
       same: {
@@ -725,8 +744,8 @@ export default function AdmissionFeePage() {
         head_id: defaultHeadId,
         custom_head_name: defaultCustom,
         amount: isNext ? defaultAmt : "",
-        target_month: nextM,
-        target_year: nextY,
+        target_month: nextPeriod.month,
+        target_year: nextPeriod.year,
         note: "",
       },
     };
@@ -737,6 +756,7 @@ export default function AdmissionFeePage() {
     const annRem = parseFloat((ledger.annual_remaining ?? 0) as any) || 0;
     const annLockedOnSlip = Boolean(ledger.annual_billed_slip_id);
     const pk = getPktYearMonth();
+    const activeP = ledger.active_billing_period || { month: pk.month, year: pk.year };
     const defs = buildDefaultFeeRow(ledger, true);
     setPayForm({
       amount_paid: (parseFloat(ledger.remaining_amount as any) || 0).toString(),
@@ -750,8 +770,8 @@ export default function AdmissionFeePage() {
       annual_discount_amount: "0",
     });
     setMonthlyMode(initialMode);
-    setSameTargetMonth(pk.month);
-    setSameTargetYear(pk.year);
+    setSameTargetMonth(activeP.month);
+    setSameTargetYear(activeP.year);
     setSameMonthRows([defs.same]);
     setNextMonthRows([defs.next]);
     setPayError("");
@@ -769,6 +789,24 @@ export default function AdmissionFeePage() {
       setLedgerPayments([]);
     } finally {
       setLoadingLedgerHistory(false);
+    }
+  };
+
+  const handleReverseAdmissionPayment = async (paymentId: number) => {
+    if (!selectedLedger) return;
+    if (!window.confirm("Reverse this admission fee payment record? Admission balances will update accordingly.")) return;
+    try {
+      const res = await fetch(`${API}/fee-slips/admission-fees/payments/${paymentId}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to reverse admission payment");
+      notify.success("Admission payment reversed.");
+      const refRes = await fetch(`${API}/fee-slips/admission-fees/${selectedLedger.ledger_id}`);
+      const refData = await refRes.json();
+      if (refData.ledger) setSelectedLedger(refData.ledger);
+      setLedgerPayments(Array.isArray(refData.payments) ? refData.payments : []);
+      fetchData();
+    } catch (err: any) {
+      notify.error(err.message || "Could not reverse payment");
     }
   };
 
@@ -1710,25 +1748,44 @@ export default function AdmissionFeePage() {
 
                       {/* Same Month Section */}
                       {(monthlyMode === "same_month" || monthlyMode === "both") && (() => {
+                        const pkNow = getPktYearMonth();
+                        const activeP = selectedLedger.active_billing_period || { month: pkNow.month, year: pkNow.year };
+                        const activeYm = activeP.year * 12 + activeP.month;
+                        const selectedSameYm = sameTargetYear * 12 + sameTargetMonth;
+                        const isSameMonthClosed = Boolean(selectedLedger.has_generated_slips_in_class && selectedSameYm < activeYm);
+                        const admP = selectedLedger.admission_period;
                         const existingSameSlip = (selectedLedger.monthly_slips || []).find(
                           (ms) => Number(ms.month) === Number(sameTargetMonth) && Number(ms.year) === Number(sameTargetYear)
                         );
                         return (
                           <div className="mt-2 p-2.5 rounded bg-white border border-info-subtle">
                             <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-                              <span className="fw-bold small text-dark">
-                                <i className="bi bi-receipt me-1 text-info"></i>Same Month Collection ({MONTHS[(sameTargetMonth - 1) % 12]} {sameTargetYear})
-                              </span>
+                              <div>
+                                <span className="fw-bold small text-dark">
+                                  <i className="bi bi-receipt me-1 text-info"></i>Active Month Collection ({MONTHS[(sameTargetMonth - 1) % 12]} {sameTargetYear})
+                                </span>
+                                {selectedLedger.has_generated_slips_in_class && (
+                                  <span className="badge bg-info bg-opacity-10 text-primary border border-info-subtle ms-2" style={{ fontSize: "0.66rem" }}>
+                                    Active Cycle: {MONTHS[(activeP.month - 1) % 12]} {activeP.year}
+                                  </span>
+                                )}
+                              </div>
                               <div className="d-flex align-items-center gap-1.5">
                                 <select
                                   className="form-select form-select-sm"
-                                  style={{ width: 125, fontSize: "0.76rem" }}
+                                  style={{ width: 145, fontSize: "0.76rem" }}
                                   value={sameTargetMonth}
                                   onChange={(e) => setSameTargetMonth(parseInt(e.target.value, 10))}
                                 >
-                                  {MONTHS.map((mName, idx) => (
-                                    <option key={idx + 1} value={idx + 1}>{mName}</option>
-                                  ))}
+                                  {MONTHS.map((mName, idx) => {
+                                    const mNum = idx + 1;
+                                    const mClosed = Boolean(selectedLedger.has_generated_slips_in_class && (sameTargetYear * 12 + mNum) < activeYm);
+                                    return (
+                                      <option key={mNum} value={mNum} disabled={mClosed}>
+                                        {mName}{mClosed ? " (Closed)" : ""}
+                                      </option>
+                                    );
+                                  })}
                                 </select>
                                 <input
                                   type="number"
@@ -1740,6 +1797,60 @@ export default function AdmissionFeePage() {
                               </div>
                             </div>
 
+                            {isSameMonthClosed && (
+                              <div className="alert alert-danger py-1.5 px-2.5 mb-2 border-0" style={{ fontSize: "0.72rem" }}>
+                                <i className="bi bi-lock-fill me-1"></i>
+                                <strong>{MONTHS[(sameTargetMonth - 1) % 12]} {sameTargetYear}</strong> is locked because <strong>{MONTHS[(activeP.month - 1) % 12]} {activeP.year}</strong> vouchers already exist. Switch to {MONTHS[(activeP.month - 1) % 12]} {activeP.year} to keep arrears intact.
+                              </div>
+                            )}
+
+                            {selectedLedger.is_admission_month_closed && admP && (
+                              <div className="alert alert-warning py-1.5 px-2.5 mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2" style={{ fontSize: "0.72rem" }}>
+                                <span>
+                                  <i className="bi bi-calendar2-week me-1"></i>
+                                  Student admitted in closed month <strong>{MONTHS[(admP.month - 1) % 12]} {admP.year}</strong>. Add its fee cleanly into <strong>{MONTHS[(activeP.month - 1) % 12]} {activeP.year}</strong> voucher without altering closed records:
+                                </span>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-warning fw-semibold py-0.5 px-2"
+                                  style={{ fontSize: "0.7rem" }}
+                                  onClick={() => {
+                                    const shortMo = MONTHS[(admP.month - 1) % 12].slice(0, 3);
+                                    const mFee = String(parseFloat((selectedLedger.monthly_fee ?? 0) as any) || 0);
+                                    const newPreset: SameMonthRow = {
+                                      head_id: "custom",
+                                      custom_head_name: `Tuition Fee (${shortMo} Admission)`,
+                                      billed_amount: mFee,
+                                      received_amount: mFee,
+                                      note: `${shortMo} ${admP.year} admission-month tuition included in active voucher`,
+                                    };
+                                    setSameMonthRows((prev) =>
+                                      prev.some((r) => r.custom_head_name === newPreset.custom_head_name)
+                                        ? prev
+                                        : [...prev, newPreset]
+                                    );
+                                  }}
+                                >
+                                  <i className="bi bi-plus-circle me-1"></i>+ Add {MONTHS[(admP.month - 1) % 12].slice(0, 3)} Admission Fee
+                                </button>
+                              </div>
+                            )}
+
+                            {selectedLedger.wallet_summary && (selectedLedger.wallet_summary.advance_balance > 0 || selectedLedger.wallet_summary.opb_remaining > 0) && (
+                              <div className="d-flex flex-wrap gap-2 mb-2" style={{ fontSize: "0.71rem" }}>
+                                {selectedLedger.wallet_summary.advance_balance > 0 && (
+                                  <span className="badge bg-success bg-opacity-10 text-success border border-success-subtle px-2 py-1">
+                                    <i className="bi bi-wallet2 me-1"></i>Advance Wallet: {fmt(selectedLedger.wallet_summary.advance_balance)} (auto-applies on new slip)
+                                  </span>
+                                )}
+                                {selectedLedger.wallet_summary.opb_remaining > 0 && !existingSameSlip && (
+                                  <span className="badge bg-warning bg-opacity-10 text-dark border border-warning-subtle px-2 py-1">
+                                    <i className="bi bi-exclamation-circle me-1"></i>Pending Opening Balance: {fmt(selectedLedger.wallet_summary.opb_remaining)} (carries onto new slip)
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
                             {existingSameSlip ? (
                               <div className="alert py-1.5 px-2.5 mb-2 border-0" style={{ background: existingSameSlip.status === "paid" ? "#e0f2fe" : "#fef3c7", fontSize: "0.73rem" }}>
                                 <i className="bi bi-info-circle-fill me-1"></i>
@@ -1749,14 +1860,38 @@ export default function AdmissionFeePage() {
                                   : " Items & payments entered below will link right into this voucher."}
                               </div>
                             ) : (
-                              <div className="alert alert-light py-1.5 px-2.5 mb-2 border text-muted" style={{ fontSize: "0.72rem" }}>
-                                <i className="bi bi-link-45deg me-1 text-primary"></i>
-                                Will automatically create &amp; link Monthly Voucher for {MONTHS[(sameTargetMonth - 1) % 12]} {sameTargetYear} in Collect Fee.
+                              <div className="alert alert-light py-1.5 px-2.5 mb-2 border text-muted d-flex justify-content-between align-items-center flex-wrap gap-2" style={{ fontSize: "0.72rem" }}>
+                                <span>
+                                  <i className="bi bi-link-45deg me-1 text-primary"></i>
+                                  Will create &amp; link Monthly Voucher for {MONTHS[(sameTargetMonth - 1) % 12]} {sameTargetYear} (with OPB/advance sync).
+                                </span>
+                                {selectedLedger.class_plan_heads && selectedLedger.class_plan_heads.length > 0 && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-outline-primary py-0.5 px-2"
+                                    style={{ fontSize: "0.7rem" }}
+                                    onClick={() => {
+                                      const mapped: SameMonthRow[] = (selectedLedger.class_plan_heads || []).map((ch) => ({
+                                        head_id: String(ch.head_id),
+                                        custom_head_name: "",
+                                        billed_amount: String(ch.suggested_amount || 0),
+                                        received_amount: String(ch.suggested_amount || 0),
+                                        note: selectedLedger.class_plan_name ? `From ${selectedLedger.class_plan_name}` : "",
+                                      }));
+                                      if (mapped.length > 0) setSameMonthRows(mapped);
+                                    }}
+                                  >
+                                    <i className="bi bi-list-check me-1"></i>Load Class Fee Plan Heads ({selectedLedger.class_plan_heads.length})
+                                  </button>
+                                )}
                               </div>
                             )}
 
                             <div className="d-flex flex-column gap-2">
-                              {sameMonthRows.map((row, rIdx) => (
+                              {sameMonthRows.map((row, rIdx) => {
+                                const resolvedRowHead = resolveFeeHeadName(row.head_id, row.custom_head_name).head_name.toLowerCase();
+                                const dupAnnSameWarn = resolvedRowHead.includes("annual") && Boolean(selectedLedger.annual_billed_slip_id);
+                                return (
                                 <div key={rIdx} className="row g-2 align-items-end p-2 rounded border bg-light">
                                   <div className="col-md-4 col-12">
                                     <label className="form-label fw-bold text-muted mb-0" style={{ fontSize: "0.7rem" }}>Fee Head</label>
@@ -1838,6 +1973,14 @@ export default function AdmissionFeePage() {
                                       </button>
                                     )}
                                   </div>
+                                  {dupAnnSameWarn && (parseFloat(row.billed_amount) || 0) > 0 && (
+                                    <div className="col-12">
+                                      <div className="alert alert-danger py-1 px-2 mb-0 small" style={{ fontSize: "0.7rem" }}>
+                                        <i className="bi bi-exclamation-triangle-fill me-1"></i>
+                                        Annual Fee is already billed onto Monthly Slip #{selectedLedger.annual_billed_slip_id}. Set Fee Amount = 0 to pay towards it instead of billing again.
+                                      </div>
+                                    </div>
+                                  )}
                                   <div className="col-12">
                                     <input
                                       type="text"
@@ -1853,7 +1996,8 @@ export default function AdmissionFeePage() {
                                     />
                                   </div>
                                 </div>
-                              ))}
+                                );
+                              })}
                               <div>
                                 <button
                                   type="button"
@@ -1870,18 +2014,36 @@ export default function AdmissionFeePage() {
                       })()}
 
                       {/* Next Coming Month Section */}
-                      {(monthlyMode === "next_month" || monthlyMode === "both") && (
+                      {(monthlyMode === "next_month" || monthlyMode === "both") && (() => {
+                        const pkNow = getPktYearMonth();
+                        const activeP = selectedLedger.active_billing_period || { month: pkNow.month, year: pkNow.year };
+                        const activeYm = activeP.year * 12 + activeP.month;
+                        const admMoShort = selectedLedger.admission_period
+                          ? MONTHS[(selectedLedger.admission_period.month - 1) % 12].slice(0, 3)
+                          : MONTHS[(activeP.month - 1) % 12].slice(0, 3);
+                        return (
                         <div className="mt-2 p-2.5 rounded bg-white border border-primary-subtle">
                           <div className="d-flex justify-content-between align-items-center mb-2">
                             <span className="fw-bold small text-primary">
                               <i className="bi bi-calendar-plus me-1"></i>Schedule for Next Coming Month Voucher
                             </span>
+                            {selectedLedger.next_coming_period && (
+                              <span className="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle" style={{ fontSize: "0.66rem" }}>
+                                Next Ungenerated: {MONTHS[(selectedLedger.next_coming_period.month - 1) % 12]} {selectedLedger.next_coming_period.year}
+                              </span>
+                            )}
                           </div>
                           <div className="d-flex flex-column gap-2">
                             {nextMonthRows.map((row, rIdx) => {
+                              const resolvedNextHead = resolveFeeHeadName(row.head_id, row.custom_head_name).head_name.toLowerCase();
                               const conflictSlip = (selectedLedger.monthly_slips || []).find(
                                 (ms) => Number(ms.month) === Number(row.target_month) && Number(ms.year) === Number(row.target_year)
                               );
+                              const targetPastClosed = Boolean(selectedLedger.has_generated_slips_in_class && (row.target_year * 12 + row.target_month) < activeYm);
+                              const dupAnnNextWarn = resolvedNextHead.includes("annual") && (
+                                Boolean(selectedLedger.annual_billed_slip_id) || Number(selectedLedger.annual_remaining || 0) > 0
+                              );
+                              const isTuitionNext = resolvedNextHead.includes("tuition");
                               return (
                                 <div key={rIdx} className="row g-2 align-items-end p-2 rounded border bg-light">
                                   <div className="col-md-4 col-12">
@@ -1919,6 +2081,25 @@ export default function AdmissionFeePage() {
                                         }}
                                       />
                                     )}
+                                    {isTuitionNext && !resolvedNextHead.includes("deferred") && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-link btn-sm p-0 text-decoration-none mt-1"
+                                        style={{ fontSize: "0.68rem" }}
+                                        onClick={() => {
+                                          const nextList = [...nextMonthRows];
+                                          nextList[rIdx] = {
+                                            ...row,
+                                            head_id: "custom",
+                                            custom_head_name: `Tuition Fee (${admMoShort} Deferred)`,
+                                            note: row.note || `${admMoShort} deferred fee`,
+                                          };
+                                          setNextMonthRows(nextList);
+                                        }}
+                                      >
+                                        <i className="bi bi-tag me-1"></i>Label as &quot;Tuition Fee ({admMoShort} Deferred)&quot;
+                                      </button>
+                                    )}
                                   </div>
                                   <div className="col-md-3 col-5">
                                     <label className="form-label fw-bold text-muted mb-0" style={{ fontSize: "0.7rem" }}>Target Month</label>
@@ -1931,9 +2112,15 @@ export default function AdmissionFeePage() {
                                         setNextMonthRows(nextList);
                                       }}
                                     >
-                                      {MONTHS.map((mName, idx) => (
-                                        <option key={idx + 1} value={idx + 1}>{mName}</option>
-                                      ))}
+                                      {MONTHS.map((mName, idx) => {
+                                        const mNum = idx + 1;
+                                        const mPast = Boolean(selectedLedger.has_generated_slips_in_class && (row.target_year * 12 + mNum) < activeYm);
+                                        return (
+                                          <option key={mNum} value={mNum} disabled={mPast}>
+                                            {mName}{mPast ? " (Closed)" : ""}
+                                          </option>
+                                        );
+                                      })}
                                     </select>
                                   </div>
                                   <div className="col-md-2 col-3">
@@ -1976,11 +2163,23 @@ export default function AdmissionFeePage() {
                                       </button>
                                     )}
                                   </div>
-                                  {conflictSlip && (
+                                  {(conflictSlip || targetPastClosed) && (
                                     <div className="col-12">
                                       <div className="alert alert-danger py-1 px-2 mb-0 small" style={{ fontSize: "0.7rem" }}>
                                         <i className="bi bi-exclamation-triangle-fill me-1"></i>
-                                        Slip #{conflictSlip.slip_id} already exists for {MONTHS[(row.target_month - 1) % 12]} {row.target_year} — switch to <strong>Same Month</strong> or pick an ungenerated month.
+                                        {conflictSlip
+                                          ? `Slip #${conflictSlip.slip_id} already exists for ${MONTHS[(row.target_month - 1) % 12]} ${row.target_year} — switch to Active/Same Month or pick an ungenerated month.`
+                                          : `${MONTHS[(row.target_month - 1) % 12]} ${row.target_year} is closed/past relative to active period (${MONTHS[(activeP.month - 1) % 12]} ${activeP.year}).`}
+                                      </div>
+                                    </div>
+                                  )}
+                                  {dupAnnNextWarn && (
+                                    <div className="col-12">
+                                      <div className="alert alert-danger py-1 px-2 mb-0 small" style={{ fontSize: "0.7rem" }}>
+                                        <i className="bi bi-exclamation-triangle-fill me-1"></i>
+                                        {selectedLedger.annual_billed_slip_id
+                                          ? `Annual Fee was already billed on Slip #${selectedLedger.annual_billed_slip_id}.`
+                                          : `Student already has unbilled Annual Fee (${fmt(selectedLedger.annual_remaining || 0)}) on Admission Ledger, which auto-adds on next voucher generation — scheduling again would duplicate Annual Fee!`}
                                       </div>
                                     </div>
                                   )}
@@ -2013,7 +2212,8 @@ export default function AdmissionFeePage() {
                             </div>
                           </div>
                         </div>
-                      )}
+                        );
+                      })()}
 
                       {/* Already Scheduled Next-Month Items List (from pending_family_adjustments) */}
                       {(selectedLedger.pending_adjustments && selectedLedger.pending_adjustments.length > 0) && (
@@ -2072,7 +2272,19 @@ export default function AdmissionFeePage() {
                                     <span className="text-muted ms-2">via {p.payment_method}</span>
                                     {p.received_by && <span className="text-muted ms-2">· {p.received_by}</span>}
                                   </div>
-                                  <span className="text-muted">{String(p.payment_date || "").slice(0, 10)}</span>
+                                  <div className="d-flex align-items-center gap-2">
+                                    <span className="text-muted">{String(p.payment_date || "").slice(0, 10)}</span>
+                                    {hasPermission("fees", "write") && selectedLedger.is_active_year !== false && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline-danger py-0 px-1.5"
+                                        title="Reverse this admission payment"
+                                        onClick={() => handleReverseAdmissionPayment(p.payment_id)}
+                                      >
+                                        <i className="bi bi-arrow-counterclockwise"></i>
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
                               );
                             })}
