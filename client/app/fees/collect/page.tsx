@@ -297,6 +297,7 @@ export default function CollectFeePage() {
     const [year, setYear] = useState(new Date().getFullYear().toString());
     const [selectedMonth, setSelectedMonth] = useState<string>((new Date().getMonth() + 1).toString());
     const [availableMonths, setAvailableMonths] = useState<{ value: string; label: string; months: number[]; year?: number }[]>([]);
+    const [classAvailableMonths, setClassAvailableMonths] = useState<{ value: string; label: string; months: number[]; year?: number }[]>([]);
     const [academicYears, setAcademicYears] = useState<{ id: number; year_name: string; is_active: boolean }[]>([]);
     const [selectedAcademicYear, setSelectedAcademicYear] = useState<string>('all');
     const [activeYear, setActiveYear] = useState<{ id: number; year_name: string; is_active: boolean } | null>(null);
@@ -528,6 +529,82 @@ export default function CollectFeePage() {
             .catch(() => { });
     }, [year, selectedAcademicYear, activeYear]);
 
+    // Fetch class-specific available months when a class filter is active so per-class rollout stays accurate
+    useEffect(() => {
+        if (!selectedClass) {
+            setClassAvailableMonths([]);
+            return;
+        }
+        const targetYearId = (selectedAcademicYear && selectedAcademicYear !== 'all') ? selectedAcademicYear : (activeYear ? activeYear.id.toString() : '');
+        const url = targetYearId
+            ? `${API}/fee-slips/available-months?class_id=${selectedClass}&academic_year_id=${targetYearId}`
+            : `${API}/fee-slips/available-months?year=${year}&class_id=${selectedClass}`;
+        fetch(url)
+            .then(r => r.json())
+            .then(data => {
+                if (data && Array.isArray(data.months)) {
+                    setClassAvailableMonths(data.months);
+                } else {
+                    setClassAvailableMonths([]);
+                }
+            })
+            .catch(() => setClassAvailableMonths([]));
+    }, [selectedClass, year, selectedAcademicYear, activeYear]);
+
+    const latestGeneratedPeriod = useMemo(() => {
+        const sourceList = (selectedClass && classAvailableMonths.length > 0) ? classAvailableMonths : availableMonths;
+        if (!sourceList || sourceList.length === 0) return null;
+        let best: { year: number; month: number } | null = null;
+        sourceList.forEach(item => {
+            const itemYear = item.year || parseInt(year, 10) || 0;
+            const itemMaxMonth = item.months && item.months.length > 0
+                ? Math.max(...item.months)
+                : (parseInt(item.value, 10) || 0);
+            if (!best || itemYear > best.year || (itemYear === best.year && itemMaxMonth > best.month)) {
+                best = { year: itemYear, month: itemMaxMonth };
+            }
+        });
+        return best;
+    }, [availableMonths, classAvailableMonths, selectedClass, year]);
+
+    const getSlipPeriod = (slip: SlipRow) => {
+        const sYear = Number(slip.year) || 0;
+        const mList = Array.isArray((slip as any).months_list) && (slip as any).months_list.length > 0
+            ? (slip as any).months_list.map(Number)
+            : [Number(slip.month) || 1];
+        return { year: sYear, month: Math.max(...mList) };
+    };
+
+    const isSlipSuperseded = (slip?: SlipRow | null, groupLatestSlip?: SlipRow | null): boolean => {
+        if (!slip) return false;
+        const slipPeriod = getSlipPeriod(slip);
+
+        if (groupLatestSlip && groupLatestSlip.slip_id !== slip.slip_id) {
+            const grpPeriod = getSlipPeriod(groupLatestSlip);
+            if (grpPeriod.year > slipPeriod.year || (grpPeriod.year === slipPeriod.year && grpPeriod.month > slipPeriod.month)) {
+                return true;
+            }
+        }
+
+        if (latestGeneratedPeriod) {
+            const targetYearId = (selectedAcademicYear && selectedAcademicYear !== 'all') ? selectedAcademicYear : (activeYear ? activeYear.id.toString() : '');
+            const sameAcadYear = !targetYearId || !slip.academic_year_id || String(slip.academic_year_id) === String(targetYearId);
+            if (sameAcadYear && (
+                latestGeneratedPeriod.year > slipPeriod.year ||
+                (latestGeneratedPeriod.year === slipPeriod.year && latestGeneratedPeriod.month > slipPeriod.month)
+            )) {
+                return true;
+            }
+        }
+
+        return false;
+    };
+
+    const isSlipReadOnly = (slip?: SlipRow | null, groupLatestSlip?: SlipRow | null): boolean => {
+        if (!slip) return true;
+        return slip.is_active_year === false || isSlipSuperseded(slip, groupLatestSlip);
+    };
+
     const effectiveYear = useMemo(() => {
         if (selectedMonth === 'all') return activeYear?.year_name || year;
         const found = availableMonths.find(m => m.value === selectedMonth);
@@ -669,6 +746,10 @@ export default function CollectFeePage() {
 
     // Open Adjust Fee Modal
     const openAdjustFeeModal = async (slip: SlipRow, lineItem?: any) => {
+        if (isSlipReadOnly(slip)) {
+            notify.error('Previous month vouchers are locked (History & Print Only).');
+            return;
+        }
         let targetSlip = slip;
         let items = slip.line_items;
         if (!items || items.length === 0) {
@@ -782,6 +863,10 @@ export default function CollectFeePage() {
 
     // Open Extra Charge Modal (Same Month Cases A/B + Next Month Scheduling)
     const openExtraChargeModal = async (slip: SlipRow, defaultMode: 'same_month' | 'next_month' = 'same_month') => {
+        if (isSlipReadOnly(slip)) {
+            notify.error('Previous month vouchers are locked (History & Print Only). Extra charges can only be added on the current month.');
+            return;
+        }
         let hydratedSlip = slip;
         if (slip.is_family_slip && (!slip.family_members || slip.family_members.length === 0)) {
             try {
@@ -901,6 +986,10 @@ export default function CollectFeePage() {
     };
 
     const handleRemoveLineItem = async (slipId: number, itemId: number, headName: string) => {
+        if (activeSlip && activeSlip.slip_id === slipId && isSlipReadOnly(activeSlip)) {
+            notify.error('Previous month vouchers are locked (History & Print Only).');
+            return;
+        }
         if (!window.confirm(`Remove unpaid "${headName}" from this voucher?`)) return;
         try {
             const res = await fetch(`${API}/fee-slips/${slipId}/line-items/${itemId}`, { method: 'DELETE' });
@@ -929,6 +1018,10 @@ export default function CollectFeePage() {
     };
 
     const handleCancelPendingAdjustment = async (adjustmentId: number, headName: string) => {
+        if (activeSlip && isSlipReadOnly(activeSlip)) {
+            notify.error('Previous month vouchers are locked (History & Print Only).');
+            return;
+        }
         if (!window.confirm(`Cancel scheduled next-month charge "${headName}"?`)) return;
         try {
             const res = await fetch(`${API}/fee-slips/pending-adjustments/${adjustmentId}`, { method: 'DELETE' });
@@ -1587,6 +1680,10 @@ export default function CollectFeePage() {
     };
 
     const deletePayment = async (paymentId: number) => {
+        if (isSlipReadOnly(activeSlip)) {
+            notify.error('Previous month vouchers are locked (History & Print Only). Payment reversal is disabled.');
+            return;
+        }
         if (!window.confirm('Reverse this payment? The collection will be removed and slip balance recalculated.')) return;
         setDeletingPaymentId(paymentId);
         try {
@@ -1615,6 +1712,10 @@ export default function CollectFeePage() {
     };
 
     const handlePay = async (shouldPrint = false) => {
+        if (isSlipReadOnly(activeSlip)) {
+            notify.error('Previous month vouchers are locked (History & Print Only). Collect & Advance are disabled.');
+            return;
+        }
         const activeVals = { ...headPayVals };
         waivedItemIds.forEach(id => {
             delete activeVals[id.toString()];
@@ -2136,6 +2237,8 @@ export default function CollectFeePage() {
 
     const isModalSlipSettled = !!(activeSlip && (activeSlip as any).is_trusted && parseFloat(activeSlip.total_amount as any || 0) <= 0);
     const modalSlipBalance = isModalSlipSettled ? 0 : (activeSlip ? Math.max(0, parseFloat(activeSlip.total_amount as any || 0) - parseFloat(activeSlip.paid_amount as any || 0)) : 0);
+    const isModalSlipSuperseded = Boolean(activeSlip && isSlipSuperseded(activeSlip));
+    const isModalSlipLocked = Boolean(activeSlip && (activeSlip.is_active_year === false || isModalSlipSuperseded));
 
     return (
         <div className="page-wrap" style={{ backgroundColor: 'var(--bg-main)', minHeight: '100vh' }}>
@@ -2575,6 +2678,8 @@ export default function CollectFeePage() {
                                             const groupTotalPaid = g.slips.reduce((sum, s) => sum + parseFloat(s.paid_amount as any || 0), 0);
                                             const isSettledAccount = ['satteled', 'settled'].includes((g.status || '').toLowerCase());
                                             const groupNetBilled = isSettledAccount ? groupTotalPaid : (groupTotalPaid + g.balance);
+                                            const isRowSuperseded = isSlipSuperseded(g.latest_unpaid, g.latest_slip);
+                                            const isRowLocked = g.latest_unpaid.is_active_year === false || isRowSuperseded;
                                             return (
                                                 <tr key={g.key} style={{ borderBottom: '1px solid #f0f0f0' }}>
                                                     <td className="px-3 text-muted" style={{ fontSize: '0.78rem' }}>{idx + 1}</td>
@@ -2643,7 +2748,7 @@ export default function CollectFeePage() {
                                                     <td className="px-2 text-end" style={{ color: 'var(--primary-dark)' }}>
                                                         <div className="fw-bold d-flex align-items-center justify-content-end gap-1">
                                                             <span>{fmt(groupNetBilled)}</span>
-                                                            {hasPermission('fees', 'write') && g.latest_unpaid.is_active_year !== false && g.latest_unpaid.status !== 'paid' && (
+                                                            {!isRowLocked && hasPermission('fees', 'write') && g.latest_unpaid.status !== 'paid' && (
                                                                 <button
                                                                     type="button"
                                                                     className="btn btn-sm btn-link p-0 text-muted"
@@ -2690,21 +2795,26 @@ export default function CollectFeePage() {
                                                                     <i className="bi bi-wallet2 me-1"></i>+PKR {g.advance_balance.toLocaleString('en-PK')}
                                                                 </span>
                                                             )}
-                                                            {g.latest_unpaid.is_active_year === false && (
+                                                            {g.latest_unpaid.is_active_year === false ? (
                                                                 <span className="badge bg-secondary" style={{ fontSize: '0.62rem' }}>
                                                                     <i className="bi bi-lock-fill me-1"></i>Closed Session
                                                                 </span>
-                                                            )}
+                                                            ) : isRowSuperseded ? (
+                                                                <span className="badge bg-light text-secondary border" style={{ fontSize: '0.62rem' }} title="A newer month's fee has already been generated">
+                                                                    <i className="bi bi-lock-fill me-1"></i>Previous Month
+                                                                </span>
+                                                            ) : null}
                                                         </div>
                                                     </td>
                                                     <td className="px-2 text-center">
-                                                        {g.balance <= 0 || g.latest_unpaid.is_active_year === false ? (
+                                                        {isRowLocked || g.balance <= 0 ? (
                                                             <div className="d-flex gap-1 justify-content-center">
                                                                 <button className="btn btn-sm" style={{ fontSize: '0.72rem', backgroundColor: '#e8f5e9', color: '#198754', border: '1px solid #c3e6cb', borderRadius: 6 }}
-                                                                    onClick={() => openPayModal(g.latest_paid || g.latest_slip)}>
-                                                                    <i className="bi bi-eye me-1"></i>{g.latest_unpaid.is_active_year === false ? 'View Slip' : 'History'}
+                                                                    onClick={() => openPayModal(g.balance > 0 ? g.latest_unpaid : (g.latest_paid || g.latest_slip))}>
+                                                                    <i className={`bi ${isRowLocked ? 'bi-clock-history' : 'bi-eye'} me-1`}></i>
+                                                                    {g.latest_unpaid.is_active_year === false ? 'View Slip' : 'History'}
                                                                 </button>
-                                                                {hasPermission('fees', 'write') && g.latest_slip.is_active_year !== false && (
+                                                                {!isRowLocked && hasPermission('fees', 'write') && g.latest_slip.is_active_year !== false && (
                                                                     <button className="btn btn-sm fw-semibold" title="Add Extra Charge (Same Month or Next Month)"
                                                                         style={{ fontSize: '0.72rem', backgroundColor: '#eef2ff', color: '#4338ca', border: '1px solid #c7d2fe', borderRadius: 6 }}
                                                                         onClick={() => openExtraChargeModal(g.latest_slip)}>
@@ -2817,6 +2927,8 @@ export default function CollectFeePage() {
                                             const slipPaid = parseFloat(slip.paid_amount as any || 0);
                                             const slipBal = Math.max(0, slipTotal - slipPaid);
                                             const isPaidOrSatteled = ['paid', 'satteled'].includes(slip.status) || slipBal === 0;
+                                            const isCardSuperseded = isSlipSuperseded(slip);
+                                            const isCardLocked = slip.is_active_year === false || isCardSuperseded;
 
                                             return (
                                                 <div key={slip.slip_id} className="card border-0 shadow-sm bg-white overflow-hidden"
@@ -2840,6 +2952,11 @@ export default function CollectFeePage() {
                                                         </div>
                                                         <div className="d-flex align-items-center gap-2">
                                                             <StatusBadge status={slip.status} />
+                                                            {isCardSuperseded && slip.is_active_year !== false && (
+                                                                <span className="badge bg-light text-secondary border" style={{ fontSize: '0.65rem' }}>
+                                                                    <i className="bi bi-lock-fill me-1"></i>Previous Month
+                                                                </span>
+                                                            )}
                                                             {slip.due_date && (
                                                                 <span className="text-muted" style={{ fontSize: '0.75rem' }}>
                                                                     Due: {fmtDate(slip.due_date)}
@@ -2944,17 +3061,17 @@ export default function CollectFeePage() {
                                                                 </div>
                                                             </div>
                                                             <div className="d-flex gap-2 align-items-center">
-                                                                {slip.is_active_year !== false && hasPermission('fees', 'write') && (
+                                                                {!isCardLocked && hasPermission('fees', 'write') && (
                                                                     <button className="btn btn-sm fw-semibold"
                                                                         style={{ fontSize: '0.74rem', backgroundColor: '#eef2ff', color: '#4338ca', border: '1px solid #c7d2fe', borderRadius: 6 }}
                                                                         onClick={() => openExtraChargeModal(slip)}>
                                                                         <i className="bi bi-plus-circle me-1"></i>Extra
                                                                     </button>
                                                                 )}
-                                                                {slip.is_active_year === false ? (
-                                                                    <button className="btn btn-sm btn-outline-secondary"
+                                                                {isCardLocked ? (
+                                                                    <button className="btn btn-sm btn-outline-success fw-semibold"
                                                                         onClick={() => { setSlipPickerGroup(null); openPayModal(slip); }}>
-                                                                        <i className="bi bi-eye me-1"></i>View Details
+                                                                        <i className="bi bi-clock-history me-1"></i>History / Print
                                                                     </button>
                                                                 ) : isPaidOrSatteled ? (
                                                                     <button className="btn btn-sm btn-outline-success fw-semibold"
@@ -2999,8 +3116,14 @@ export default function CollectFeePage() {
                                 <div className="modal-header border-0 pb-3 px-4 pt-4" style={{ background: 'linear-gradient(135deg, var(--primary-dark) 0%, var(--primary-teal) 100%)', borderRadius: '16px 16px 0 0' }}>
                                     <div className="text-white flex-grow-1 pe-2">
                                         <h5 className="modal-title fw-bold mb-1">
-                                            <i className="bi bi-cash-coin me-2"></i>
-                                            {activeSlip.is_active_year === false ? 'Voucher Details (Closed Session)' : ['paid', 'satteled'].includes(activeSlip.status) ? 'Payment History' : 'Collect Fee Payment'}
+                                            <i className={`bi ${isModalSlipLocked ? 'bi-clock-history' : 'bi-cash-coin'} me-2`}></i>
+                                            {activeSlip.is_active_year === false
+                                                ? 'Voucher Details (Closed Session)'
+                                                : isModalSlipSuperseded
+                                                    ? 'Payment History & Receipts'
+                                                    : ['paid', 'satteled'].includes(activeSlip.status)
+                                                        ? 'Payment History'
+                                                        : 'Collect Fee Payment'}
                                         </h5>
                                         <div style={{ fontSize: '0.82rem', opacity: 0.85 }}>
                                             {activeSlip.is_family_slip ? (
@@ -3017,7 +3140,7 @@ export default function CollectFeePage() {
                                         </div>
                                     </div>
                                     <div className="d-flex align-items-center gap-2">
-                                        {hasPermission('fees', 'write') && activeSlip.is_active_year !== false && (
+                                        {!isModalSlipLocked && hasPermission('fees', 'write') && (
                                             <button
                                                 type="button"
                                                 className="btn btn-sm fw-bold d-flex align-items-center gap-1 shadow-sm"
@@ -3046,15 +3169,22 @@ export default function CollectFeePage() {
                                 </div>
 
                                 <div className="modal-body px-4 py-3">
-                                    {/* Closed Fiscal Year Alert */}
-                                    {activeSlip.is_active_year === false && (
+                                    {/* Closed Fiscal Year / Previous Month Read-Only Alert */}
+                                    {activeSlip.is_active_year === false ? (
                                         <div className="alert alert-warning border-0 shadow-sm d-flex align-items-center gap-2 mb-3 py-2">
                                             <i className="bi bi-lock-fill fs-5"></i>
                                             <div className="small">
                                                 <strong>Fiscal Year Closed (Read-Only):</strong> This voucher belongs to a closed academic session ({activeSlip.academic_year_name || 'Closed'}). Payment collection and reversals are locked.
                                             </div>
                                         </div>
-                                    )}
+                                    ) : isModalSlipSuperseded ? (
+                                        <div className="alert alert-info border-0 shadow-sm d-flex align-items-center gap-2 mb-3 py-2" style={{ backgroundColor: '#f1f5f9', color: '#334155', borderLeft: '4px solid #64748b' }}>
+                                            <i className="bi bi-lock-fill fs-5 text-secondary"></i>
+                                            <div className="small">
+                                                <strong>Previous Month (History &amp; Print Only):</strong> Next month&apos;s fee has already been generated, so collection, reversal, extra charges, and advance deposits are only available on the active running month.
+                                            </div>
+                                        </div>
+                                    ) : null}
                                     {/* Slip summary bar */}
                                     <div className="row g-2 mb-3">
                                         {[
@@ -3158,7 +3288,7 @@ export default function CollectFeePage() {
                                                                 style={{ fontSize: '0.72rem', backgroundColor: '#e8f5e9', color: '#198754', border: '1px solid #c3e6cb', borderRadius: 6, padding: '3px 8px' }}>
                                                                 <i className="bi bi-printer-fill"></i> Print Invoice
                                                             </button>
-                                                            {hasPermission('fees', 'delete') && activeSlip.is_active_year !== false && (
+                                                            {!isModalSlipLocked && hasPermission('fees', 'delete') && (
                                                                 <button
                                                                     className="btn btn-sm"
                                                                     title="Reverse this payment"
@@ -3199,7 +3329,7 @@ export default function CollectFeePage() {
                                                         </div>
                                                         <div className="d-flex align-items-center gap-2">
                                                             <span className="fw-bold text-primary">{fmt(parseFloat(adj.amount as any || 0))}</span>
-                                                            {hasPermission('fees', 'write') && activeSlip.is_active_year !== false && (
+                                                            {!isModalSlipLocked && hasPermission('fees', 'write') && (
                                                                 <button
                                                                     type="button"
                                                                     className="btn btn-sm btn-outline-danger py-0 px-1.5"
@@ -3217,8 +3347,51 @@ export default function CollectFeePage() {
                                         </div>
                                     )}
 
+                                    {/* Read-Only Fee Breakdown when locked to History & Print Only */}
+                                    {isModalSlipLocked && activeSlip.line_items && activeSlip.line_items.length > 0 && (
+                                        <div className="mb-3 rounded p-3 bg-light border">
+                                            <div className="d-flex justify-content-between align-items-center mb-2">
+                                                <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--primary-dark)' }}>
+                                                    <i className="bi bi-list-check me-1"></i>Fee Heads Breakdown (Read-Only)
+                                                </span>
+                                            </div>
+                                            <div className="table-responsive bg-white rounded border">
+                                                <table className="table table-sm mb-0 align-middle" style={{ fontSize: '0.78rem' }}>
+                                                    <thead className="table-light text-muted" style={{ fontSize: '0.7rem' }}>
+                                                        <tr>
+                                                            <th className="py-1.5 px-2">Fee Head</th>
+                                                            <th className="py-1.5 px-2 text-end">Billed</th>
+                                                            <th className="py-1.5 px-2 text-end">Paid</th>
+                                                            <th className="py-1.5 px-2 text-end">Balance</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {activeSlip.line_items.map((item: any, idx: number) => {
+                                                            const amtB = parseFloat(item.amount || 0);
+                                                            const paidB = parseFloat(item.paid_amount || 0);
+                                                            const remB = Math.max(0, amtB - paidB);
+                                                            return (
+                                                                <tr key={item.item_id || idx}>
+                                                                    <td className="py-1.5 px-2 fw-semibold text-dark">
+                                                                        {item.head_name}
+                                                                        {item.note && <div className="text-muted fw-normal" style={{ fontSize: '0.68rem' }}>{item.note}</div>}
+                                                                    </td>
+                                                                    <td className="py-1.5 px-2 text-end">{fmt(amtB)}</td>
+                                                                    <td className="py-1.5 px-2 text-end text-success">{paidB > 0 ? fmt(paidB) : '—'}</td>
+                                                                    <td className="py-1.5 px-2 text-end fw-bold" style={{ color: remB > 0 ? '#dc3545' : '#198754' }}>
+                                                                        {amtB < 0 ? '—' : remB > 0 ? fmt(remB) : '✓'}
+                                                                    </td>
+                                                                </tr>
+                                                            );
+                                                        })}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                    )}
+
                                     {/* Payment Form */}
-                                    {!isModalSlipSettled && activeSlip.status !== 'paid' && activeSlip.is_active_year !== false && (
+                                    {!isModalSlipLocked && !isModalSlipSettled && activeSlip.status !== 'paid' && (
                                         <div className="rounded p-3" style={{ backgroundColor: '#fffbf5', border: '1px solid #ffe5cc' }}>
                                             <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-orange)', marginBottom: 10 }}>
                                                 <i className="bi bi-plus-circle me-1"></i>Record New Payment
@@ -3763,7 +3936,7 @@ export default function CollectFeePage() {
                                         </button>
                                     ) : (
                                         <span className="text-muted small">
-                                            <i className="bi bi-info-circle me-1"></i>Enter payment amount and click Confirm &amp; Print to generate receipt.
+                                            <i className="bi bi-info-circle me-1"></i>{isModalSlipLocked ? 'History & receipt viewing only.' : 'Enter payment amount and click Confirm & Print to generate receipt.'}
                                         </span>
                                     )}
                                     <button className="btn btn-outline-secondary px-4 fw-semibold" style={{ borderRadius: 8, fontSize: '0.85rem' }} onClick={() => setPayModal(false)}>
