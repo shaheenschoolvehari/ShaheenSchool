@@ -8,6 +8,9 @@ const {
     pktYearMonth,
     CLASS_SENIORITY_ORDER,
     getClassSeniorityRank,
+    getClassFeePlan,
+    getArrearsAndAdvanceSnapshot,
+    determineFamilyLead,
     evaluateMembersTrusted,
     computeSlipTotalAndStatus,
     getActiveAcademicYear,
@@ -1461,13 +1464,127 @@ async function syncAnnualLedgerFromSlip(client, slipId) {
     }
 }
 
-// Hydrate admission ledger rows with pending next-month schedules, monthly slips, & family count
+// Shared Previous Balance waterfall: settles OPB (family_opb_payments) first, then oldest unpaid previous slips
+async function runPreviousBalanceWaterfall(client, {
+    slipId,
+    slipYear,
+    slipMonth,
+    pbPaidBefore = 0,
+    paymentDate = null,
+    paymentMethod = 'cash',
+    receivedBy = null,
+    referenceNo = null
+}) {
+    const pbItems = await client.query(
+        `SELECT sli.amount, sli.paid_amount, mfs.family_id
+         FROM slip_line_items sli
+         JOIN monthly_fee_slips mfs ON mfs.slip_id = sli.slip_id
+         LEFT JOIN fee_heads fh ON fh.head_id = sli.head_id
+         WHERE sli.slip_id = $1 AND (
+             fh.head_type = 'prev_balance'
+             OR sli.head_name ILIKE '%previous balance%'
+             OR sli.head_name ILIKE '%opening balance%'
+         )`,
+        [slipId]
+    );
+    if (pbItems.rows.length === 0 || !pbItems.rows[0].family_id) return;
+
+    const pbPaidAfter = pbItems.rows.reduce((s, r) => s + parseFloat(r.paid_amount || 0), 0);
+    const familyId = pbItems.rows[0].family_id;
+
+    // Compute incremental payment allocated to PB line items so extra charges never re-trigger OPB waterfall
+    let pbThisPayment = Math.max(0, parseFloat((pbPaidAfter - pbPaidBefore).toFixed(2)));
+    if (pbThisPayment <= 0) return;
+
+    // ── Step 1: Settle OPB first (oldest debt, pre-system dues) ──────
+    const fam = await client.query(
+        `SELECT opening_balance, opening_balance_paid FROM families WHERE family_id = $1 FOR UPDATE`,
+        [familyId]
+    );
+    if (fam.rows.length > 0) {
+        const opbTotal = parseFloat(fam.rows[0].opening_balance) || 0;
+        const opbPaid = parseFloat(fam.rows[0].opening_balance_paid) || 0;
+        const opbRemain = Math.max(0, opbTotal - opbPaid);
+        const opbSettle = parseFloat(Math.min(pbThisPayment, opbRemain).toFixed(2));
+        if (opbSettle > 0) {
+            await client.query(
+                `UPDATE families SET opening_balance_paid = opening_balance_paid + $1 WHERE family_id = $2`,
+                [opbSettle, familyId]
+            );
+            await client.query(
+                `INSERT INTO family_opb_payments
+                    (family_id, amount, payment_date, payment_method, received_by, reference_no, notes)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+                [familyId, opbSettle, paymentDate || pktDateStr(),
+                    paymentMethod || 'cash', receivedBy || null,
+                    referenceNo || null, `Auto via fee slip #${slipId}`]
+            );
+            pbThisPayment = parseFloat((pbThisPayment - opbSettle).toFixed(2));
+        }
+    }
+
+    // ── Step 2: Settle oldest unpaid previous slips (waterfall) ────
+    if (pbThisPayment > 0) {
+        const oldSlips = await client.query(
+            `SELECT mfs.slip_id, mfs.total_amount, mfs.paid_amount
+             FROM monthly_fee_slips mfs
+             WHERE mfs.family_id = $1
+               AND mfs.slip_id  != $2
+               AND mfs.status   != 'paid'
+               AND (mfs.year < $3 OR (mfs.year = $3 AND mfs.month < $4))
+             ORDER BY mfs.year ASC, mfs.month ASC`,
+            [familyId, slipId, slipYear, slipMonth]
+        );
+        for (const old of oldSlips.rows) {
+            if (pbThisPayment <= 0) break;
+            const oldTotal = parseFloat(old.total_amount);
+            const oldPaid = parseFloat(old.paid_amount);
+            const oldOwed = Math.max(0, oldTotal - oldPaid);
+            if (oldOwed > 0) {
+                const settle = parseFloat(Math.min(pbThisPayment, oldOwed).toFixed(2));
+                const newOldPaid = parseFloat((oldPaid + settle).toFixed(2));
+                const newOldStat = newOldPaid >= oldTotal ? 'paid' : 'partial';
+                await client.query(
+                    `UPDATE monthly_fee_slips SET paid_amount=$1, status=$2 WHERE slip_id=$3`,
+                    [newOldPaid, newOldStat, old.slip_id]
+                );
+
+                // Also settle line items on old slip chronologically
+                const oldLines = await client.query(
+                    `SELECT item_id, amount, paid_amount FROM slip_line_items WHERE slip_id = $1 ORDER BY item_id ASC`,
+                    [old.slip_id]
+                );
+                let settleLineUnalloc = settle;
+                for (const ol of oldLines.rows) {
+                    if (settleLineUnalloc <= 0) break;
+                    const olAmt = parseFloat(ol.amount);
+                    const olPaid = parseFloat(ol.paid_amount);
+                    const olRem = Math.max(0, olAmt - olPaid);
+                    if (olRem > 0) {
+                        const thisLineAlloc = parseFloat(Math.min(settleLineUnalloc, olRem).toFixed(2));
+                        await client.query(
+                            `UPDATE slip_line_items SET paid_amount = paid_amount + $1 WHERE item_id = $2`,
+                            [thisLineAlloc, ol.item_id]
+                        );
+                        settleLineUnalloc = parseFloat((settleLineUnalloc - thisLineAlloc).toFixed(2));
+                    }
+                }
+                await syncAnnualLedgerFromSlip(client, old.slip_id);
+
+                pbThisPayment = parseFloat((pbThisPayment - settle).toFixed(2));
+            }
+        }
+    }
+}
+
+// Hydrate admission ledger rows with pending next-month schedules, monthly slips, billing period, class plan heads & wallets
 async function hydrateAdmissionLedgersMeta(clientOrPool, rows) {
     if (!Array.isArray(rows) || rows.length === 0) return rows;
     const stuIds = [...new Set(rows.map(r => r.student_id).filter(Boolean))];
     const famIds = [...new Set(rows.map(r => r.family_id).filter(Boolean))];
+    const classIds = [...new Set(rows.map(r => r.class_id).filter(Boolean))];
 
-    const [adjRes, slipsRes, famCountRes] = await Promise.all([
+    const [adjRes, slipsRes, famCountRes, classMaxPeriodRes, famWalletRes, stuWalletRes, ...classPlanResults] = await Promise.all([
         clientOrPool.query(
             `SELECT pfa.*, st.first_name AS target_first_name, st.last_name AS target_last_name
              FROM pending_family_adjustments pfa
@@ -1481,7 +1598,7 @@ async function hydrateAdmissionLedgersMeta(clientOrPool, rows) {
             [stuIds, famIds]
         ),
         clientOrPool.query(
-            `SELECT mfs.slip_id, mfs.student_id, mfs.family_id, mfs.month, mfs.year, mfs.academic_year_id,
+            `SELECT mfs.slip_id, mfs.student_id, mfs.family_id, mfs.class_id, mfs.month, mfs.year, mfs.academic_year_id,
                     mfs.total_amount, mfs.paid_amount, mfs.status, mfs.is_family_slip,
                     COALESCE(JSON_AGG(
                         JSON_BUILD_OBJECT('item_id', sli.item_id, 'head_id', sli.head_id, 'head_name', sli.head_name, 'amount', sli.amount, 'paid_amount', COALESCE(sli.paid_amount, 0), 'note', sli.note)
@@ -1503,13 +1620,55 @@ async function hydrateAdmissionLedgersMeta(clientOrPool, rows) {
                  GROUP BY family_id`,
                 [famIds]
               )
-            : Promise.resolve({ rows: [] })
+            : Promise.resolve({ rows: [] }),
+        classIds.length > 0
+            ? clientOrPool.query(
+                `SELECT class_id, academic_year_id, MAX(year * 12 + month) AS max_ym
+                 FROM monthly_fee_slips
+                 WHERE class_id = ANY($1::int[])
+                 GROUP BY class_id, academic_year_id`,
+                [classIds]
+              )
+            : Promise.resolve({ rows: [] }),
+        famIds.length > 0
+            ? clientOrPool.query(
+                `SELECT family_id, COALESCE(advance_balance, 0) AS advance_balance,
+                        GREATEST(0, COALESCE(opening_balance, 0) - COALESCE(opening_balance_paid, 0)) AS opb_remaining
+                 FROM families WHERE family_id = ANY($1::varchar[])`,
+                [famIds]
+              )
+            : Promise.resolve({ rows: [] }),
+        stuIds.length > 0
+            ? clientOrPool.query(
+                `SELECT student_id, COALESCE(advance_balance, 0) AS advance_balance
+                 FROM students WHERE student_id = ANY($1::int[])`,
+                [stuIds]
+              )
+            : Promise.resolve({ rows: [] }),
+        ...classIds.map(cid => getClassFeePlan(clientOrPool, cid))
     ]);
 
     const famCountMap = {};
     for (const fc of famCountRes.rows) {
         famCountMap[fc.family_id] = parseInt(fc.active_members_count, 10) || 1;
     }
+    const famWalletMap = {};
+    for (const fw of famWalletRes.rows) {
+        famWalletMap[fw.family_id] = {
+            advance_balance: parseFloat(fw.advance_balance) || 0,
+            opb_remaining: parseFloat(fw.opb_remaining) || 0
+        };
+    }
+    const stuAdvMap = {};
+    for (const sw of stuWalletRes.rows) {
+        stuAdvMap[sw.student_id] = parseFloat(sw.advance_balance) || 0;
+    }
+    const classPlanMap = {};
+    classIds.forEach((cid, idx) => {
+        classPlanMap[cid] = classPlanResults[idx] || { plan: null, heads: [] };
+    });
+
+    const pkNow = pktYearMonth();
 
     for (const row of rows) {
         row.family_members_count = row.family_id ? (famCountMap[row.family_id] || 1) : 1;
@@ -1521,6 +1680,54 @@ async function hydrateAdmissionLedgersMeta(clientOrPool, rows) {
             (!row.academic_year_id || !ms.academic_year_id || Number(ms.academic_year_id) === Number(row.academic_year_id)) &&
             (Number(ms.student_id) === Number(row.student_id) || (row.family_id && ms.family_id && ms.family_id === row.family_id))
         );
+
+        // Class- & family-scoped active billing period (never cross-locks unrelated classes)
+        let bestYm = null;
+        for (const cm of classMaxPeriodRes.rows) {
+            if (Number(cm.class_id) === Number(row.class_id) &&
+                (!row.academic_year_id || !cm.academic_year_id || Number(cm.academic_year_id) === Number(row.academic_year_id))) {
+                const ym = parseInt(cm.max_ym, 10);
+                if (!isNaN(ym) && (bestYm === null || ym > bestYm)) bestYm = ym;
+            }
+        }
+        for (const ms of row.monthly_slips) {
+            const ym = (parseInt(ms.year, 10) * 12) + parseInt(ms.month, 10);
+            if (!isNaN(ym) && (bestYm === null || ym > bestYm)) bestYm = ym;
+        }
+        const effectiveYm = bestYm || (pkNow.year * 12 + pkNow.month);
+        const activeY = Math.floor((effectiveYm - 1) / 12);
+        const activeM = ((effectiveYm - 1) % 12) + 1;
+        const nextM = activeM === 12 ? 1 : activeM + 1;
+        const nextY = activeM === 12 ? activeY + 1 : activeY;
+
+        row.has_generated_slips_in_class = Boolean(bestYm);
+        row.active_billing_period = { month: activeM, year: activeY };
+        row.next_coming_period = { month: nextM, year: nextY };
+
+        const admYmObj = row.admission_date ? pktYearMonth(row.admission_date) : null;
+        const admYm = admYmObj ? (admYmObj.year * 12 + admYmObj.month) : null;
+        row.admission_period = admYmObj ? { month: admYmObj.month, year: admYmObj.year } : null;
+        row.is_admission_month_closed = Boolean(bestYm && admYm && admYm < effectiveYm);
+
+        row.wallet_summary = row.family_id
+            ? (famWalletMap[row.family_id] || { advance_balance: 0, opb_remaining: 0 })
+            : { advance_balance: stuAdvMap[row.student_id] || 0, opb_remaining: 0 };
+
+        const cPlan = row.class_id ? (classPlanMap[row.class_id] || { plan: null, heads: [] }) : { plan: null, heads: [] };
+        row.class_plan_name = cPlan.plan?.plan_name || null;
+        row.class_plan_heads = (cPlan.heads || [])
+            .filter(h => (h.head_type || '').toLowerCase() !== 'prev_balance' && !isFineHeadName(h.head_name))
+            .map(h => {
+                const isTuition = isTuitionHeadName(h.head_name);
+                const stuMonthly = parseFloat(row.monthly_fee) || 0;
+                return {
+                    head_id: h.head_id,
+                    head_name: h.head_name,
+                    head_type: h.head_type,
+                    default_amount: parseFloat(h.amount) || 0,
+                    suggested_amount: (isTuition && stuMonthly > 0) ? stuMonthly : (parseFloat(h.amount) || 0)
+                };
+            });
     }
     return rows;
 }
@@ -1583,14 +1790,35 @@ async function applyAdmissionMonthlyFeeActions(client, {
     };
 
     const pkNow = pktYearMonth();
+    const activePeriodRes = await client.query(
+        `SELECT MAX(mfs.year * 12 + mfs.month) AS max_ym
+         FROM monthly_fee_slips mfs
+         WHERE (
+             ($1::int IS NOT NULL AND mfs.class_id = $1)
+             OR mfs.student_id = $2
+             OR ($3::varchar IS NOT NULL AND mfs.family_id = $3)
+         )
+         AND ($4::int IS NULL OR mfs.academic_year_id = $4 OR mfs.academic_year_id IS NULL)`,
+        [stu.class_id || null, stu.student_id, effectiveFamilyId, effectiveYearId]
+    );
+    const maxYm = activePeriodRes.rows[0]?.max_ym ? parseInt(activePeriodRes.rows[0].max_ym, 10) : null;
+    const activeBillingYm = maxYm || (pkNow.year * 12 + pkNow.month);
+    const activeBillingY = Math.floor((activeBillingYm - 1) / 12);
+    const activeBillingM = ((activeBillingYm - 1) % 12) + 1;
+    const defaultNextM = activeBillingM === 12 ? 1 : activeBillingM + 1;
+    const defaultNextY = activeBillingM === 12 ? activeBillingY + 1 : activeBillingY;
+
+    const ledgerAnnTotal = parseFloat(ledgerRow.annual_total || 0) || 0;
+    const ledgerAnnRemaining = Math.max(
+        0,
+        parseFloat((ledgerAnnTotal - (parseFloat(ledgerRow.annual_paid || 0) || 0) - (parseFloat(ledgerRow.annual_discount || 0) || 0)).toFixed(2))
+    );
+
     const createdAdjustments = [];
     let sameMonthSlip = null;
 
     // ── 1. Schedule Next Coming Month items into pending_family_adjustments ──
     if (Array.isArray(nextMonthItems) && nextMonthItems.length > 0) {
-        const defaultNextM = pkNow.month === 12 ? 1 : pkNow.month + 1;
-        const defaultNextY = pkNow.month === 12 ? pkNow.year + 1 : pkNow.year;
-
         for (const rawItem of nextMonthItems) {
             const amt = parseFloat(rawItem?.amount);
             if (isNaN(amt) || amt <= 0) {
@@ -1610,6 +1838,28 @@ async function applyAdmissionMonthlyFeeActions(client, {
                 const err = new Error('Valid target month (1-12) and target year are required for next-month fee');
                 err.statusCode = 400;
                 throw err;
+            }
+
+            if (maxYm && (tYear * 12 + tMonth) < activeBillingYm) {
+                const err = new Error(
+                    `Target month ${MONTH_NAMES[tMonth - 1] || tMonth} ${tYear} is already closed relative to active period (${MONTH_NAMES[activeBillingM - 1] || activeBillingM} ${activeBillingY}). Please schedule for an ungenerated future month.`
+                );
+                err.statusCode = 409;
+                throw err;
+            }
+
+            // Bug 3 Guard: Prevent duplicate Annual Fee in Next Coming Month if admission ledger already auto-bills on next generation
+            if (head_name.toLowerCase().includes('annual')) {
+                if (ledgerRow.annual_billed_slip_id) {
+                    const err = new Error(`Annual Fee is already billed on Monthly Slip #${ledgerRow.annual_billed_slip_id}. Cannot schedule duplicate Annual Fee.`);
+                    err.statusCode = 400;
+                    throw err;
+                }
+                if (ledgerAnnTotal > 0 && ledgerAnnRemaining > 0) {
+                    const err = new Error(`Student already has unbilled Annual Fee (Rs. ${ledgerAnnRemaining.toFixed(0)}) on Admission Ledger, which is automatically added on next voucher generation.`);
+                    err.statusCode = 400;
+                    throw err;
+                }
             }
 
             const existingTargetSlip = await client.query(
@@ -1652,11 +1902,20 @@ async function applyAdmissionMonthlyFeeActions(client, {
 
     // ── 2. Same Month Collection / Billing linked with monthly_fee_slips ──
     if (Array.isArray(sameMonthItems) && sameMonthItems.length > 0) {
-        const sMonth = sameTargetMonth ? parseInt(sameTargetMonth, 10) : pkNow.month;
-        const sYear = sameTargetYear ? parseInt(sameTargetYear, 10) : pkNow.year;
+        const sMonth = sameTargetMonth ? parseInt(sameTargetMonth, 10) : activeBillingM;
+        const sYear = sameTargetYear ? parseInt(sameTargetYear, 10) : activeBillingY;
         if (isNaN(sMonth) || sMonth < 1 || sMonth > 12 || isNaN(sYear) || sYear < 2000) {
             const err = new Error('Valid month (1-12) and year are required for Same Month collection');
             err.statusCode = 400;
+            throw err;
+        }
+
+        // Scenario 3 Guard: Hard-lock closed/superseded months so carried-forward previous balances never desync
+        if (maxYm && (sYear * 12 + sMonth) < activeBillingYm) {
+            const err = new Error(
+                `${MONTH_NAMES[sMonth - 1] || sMonth} ${sYear} is closed/locked because ${MONTH_NAMES[activeBillingM - 1] || activeBillingM} ${activeBillingY} vouchers have already been generated. Collect or add fees in ${MONTH_NAMES[activeBillingM - 1] || activeBillingM} ${activeBillingY} instead.`
+            );
+            err.statusCode = 409;
             throw err;
         }
 
@@ -1696,46 +1955,242 @@ async function applyAdmissionMonthlyFeeActions(client, {
                 [effectiveFamilyId, stu.student_id, sYear, sMonth, effectiveYearId]
             );
 
+            const hasBilledAnnual = preparedItems.some(it => it.billed_amount > 0 && it.head_name.toLowerCase().includes('annual'));
+            if (hasBilledAnnual && ledgerRow.annual_billed_slip_id) {
+                const err = new Error(`Annual Fee is already billed on Monthly Slip #${ledgerRow.annual_billed_slip_id}. Set Annual Billed = 0 to pay towards it or collect from Collect Fee.`);
+                err.statusCode = 400;
+                throw err;
+            }
+
             let activeSlipId;
             let prevSlipPaid = 0;
             let prevAdvAdj = 0;
+            const isNewSlip = existingSlipRes.rows.length === 0;
+            let snapshot = null;
 
-            if (existingSlipRes.rows.length === 0) {
+            if (isNewSlip) {
+                let slipOwnerId = stu.student_id;
+                let slipOwnerClassId = stu.class_id || null;
+                let allFamIds = [stu.student_id];
+                if (effectiveFamilyId) {
+                    const { lead, members } = await determineFamilyLead(client, effectiveFamilyId, [stu.student_id]);
+                    if (lead) {
+                        slipOwnerId = lead.student_id;
+                        slipOwnerClassId = lead.class_id || slipOwnerClassId;
+                    }
+                    allFamIds = [...new Set([...members.map(m => m.student_id), stu.student_id])];
+                }
+
                 const newSlip = await client.query(
                     `INSERT INTO monthly_fee_slips
                         (student_id, family_id, class_id, month, year, issue_date, total_amount, paid_amount, status, is_family_slip, months_list, academic_year_id, generation_source)
                      VALUES ($1, $2, $3, $4, $5, $6, 0, 0, 'unpaid', $7, ARRAY[$4]::int[], $8, 'admission')
                      RETURNING *`,
-                    [stu.student_id, effectiveFamilyId, stu.class_id || null, sMonth, sYear, effectivePayDate, Boolean(effectiveFamilyId), effectiveYearId]
+                    [slipOwnerId, effectiveFamilyId, slipOwnerClassId, sMonth, sYear, effectivePayDate, Boolean(effectiveFamilyId), effectiveYearId]
                 );
                 activeSlipId = newSlip.rows[0].slip_id;
+
+                // Bug 4 Fix: Apply any already-queued pending_family_adjustments targeting (sMonth, sYear)
+                const skipAdjIds = createdAdjustments.map(a => a.adjustment_id);
+                const matchedAdjRes = await client.query(
+                    `SELECT * FROM pending_family_adjustments
+                     WHERE status = 'pending'
+                       AND (
+                           ($1::varchar IS NOT NULL AND family_id = $1)
+                           OR student_id = ANY($2::int[])
+                       )
+                       AND (academic_year_id IS NULL OR $3::int IS NULL OR academic_year_id = $3)
+                       AND (target_month IS NULL OR target_month = $4)
+                       AND (target_year IS NULL OR target_year = $5)
+                       AND (cardinality($6::int[]) = 0 OR NOT (adjustment_id = ANY($6::int[])))
+                     ORDER BY adjustment_id ASC
+                     FOR UPDATE`,
+                    [effectiveFamilyId, allFamIds, effectiveYearId, sMonth, sYear, skipAdjIds]
+                );
+                for (const adj of matchedAdjRes.rows) {
+                    await client.query(
+                        `INSERT INTO slip_line_items (slip_id, head_id, head_name, amount, paid_amount, is_carried_forward, note)
+                         VALUES ($1, $2, $3, $4, 0, $5, $6)`,
+                        [activeSlipId, adj.head_id || null, adj.head_name, parseFloat(adj.amount) || 0, Boolean(adj.is_carried_forward), adj.reason || 'Queued adjustment applied at admission']
+                    );
+                }
+                if (matchedAdjRes.rows.length > 0) {
+                    await client.query(
+                        `UPDATE pending_family_adjustments SET status = 'applied', applied_slip_id = $1, applied_at = NOW()
+                         WHERE adjustment_id = ANY($2::int[])`,
+                        [activeSlipId, matchedAdjRes.rows.map(a => a.adjustment_id)]
+                    );
+                }
+
+                // Bug 1 Fix: Carry opening_balance / prior arrears & capture wallet advance snapshot
+                snapshot = await getArrearsAndAdvanceSnapshot(client, {
+                    familyId: effectiveFamilyId,
+                    studentIds: allFamIds,
+                    academicYearId: effectiveYearId,
+                    beforeMonth: sMonth,
+                    beforeYear: sYear
+                });
+                if (!isTrustedAccount) {
+                    const pbHeadRes = await client.query(
+                        `SELECT head_id FROM fee_heads WHERE head_type = 'prev_balance' ORDER BY head_id ASC LIMIT 1`
+                    );
+                    const pbHeadId = pbHeadRes.rows[0]?.head_id || null;
+                    if (snapshot.pure_previous_balance > 0) {
+                        await client.query(
+                            `INSERT INTO slip_line_items (slip_id, head_id, head_name, amount, paid_amount, is_carried_forward)
+                             VALUES ($1, $2, 'Previous Balance', $3, 0, FALSE)`,
+                            [activeSlipId, pbHeadId, snapshot.pure_previous_balance]
+                        );
+                    }
+                    for (const ch of snapshot.tracked_extra_heads || []) {
+                        await client.query(
+                            `INSERT INTO slip_line_items (slip_id, head_id, head_name, amount, paid_amount, is_carried_forward, arrears_head_id, note)
+                             VALUES ($1, $2, $3, $4, 0, TRUE, $2, 'Carried forward arrears')`,
+                            [activeSlipId, ch.head_id, ch.head_name, ch.pending_amount]
+                        );
+                    }
+                    if (snapshot.orphan_individual_dues > 0) {
+                        await client.query(
+                            `INSERT INTO slip_line_items (slip_id, head_id, head_name, amount, paid_amount, is_carried_forward)
+                             VALUES ($1, NULL, 'Previous Dues (Individual)', $2, 0, FALSE)`,
+                            [activeSlipId, snapshot.orphan_individual_dues]
+                        );
+                    }
+                }
             } else {
                 activeSlipId = existingSlipRes.rows[0].slip_id;
                 prevSlipPaid = parseFloat(existingSlipRes.rows[0].paid_amount || 0) || 0;
                 prevAdvAdj = parseFloat(existingSlipRes.rows[0].advance_adjusted || 0) || 0;
+
+                if (hasBilledAnnual) {
+                    const existingAnnLine = await client.query(
+                        `SELECT item_id FROM slip_line_items sli
+                         LEFT JOIN fee_heads fh ON fh.head_id = sli.head_id
+                         WHERE sli.slip_id = $1 AND (LOWER(COALESCE(sli.head_name, '')) LIKE '%annual%' OR LOWER(COALESCE(fh.head_name, '')) LIKE '%annual%')
+                         LIMIT 1`,
+                        [activeSlipId]
+                    );
+                    if (existingAnnLine.rows.length > 0) {
+                        const err = new Error(`Annual Fee already exists on Monthly Slip #${activeSlipId}. Set Fee Amount = 0 and enter Paying Now to collect towards it.`);
+                        err.statusCode = 400;
+                        throw err;
+                    }
+                }
             }
 
-            let unallocatedCash = 0;
+            // Snapshot PB paid BEFORE inserting new payments for OPB waterfall tracking
+            const pbBeforeRes = await client.query(
+                `SELECT COALESCE(SUM(COALESCE(sli.paid_amount, 0)), 0) AS pb_paid
+                 FROM slip_line_items sli
+                 LEFT JOIN fee_heads fh ON fh.head_id = sli.head_id
+                 WHERE sli.slip_id = $1 AND (
+                     fh.head_type = 'prev_balance'
+                     OR sli.head_name ILIKE '%previous balance%'
+                     OR sli.head_name ILIKE '%opening balance%'
+                 )`,
+                [activeSlipId]
+            );
+            const pbPaidBefore = parseFloat(pbBeforeRes.rows[0]?.pb_paid || 0);
+
             let totalReceivingCash = 0;
+            const insertedBilledItems = [];
 
             for (const it of preparedItems) {
                 totalReceivingCash += it.received_amount;
                 if (it.billed_amount > 0) {
-                    const directItemAlloc = parseFloat(Math.min(it.billed_amount, it.received_amount).toFixed(2));
-                    await client.query(
+                    const insItem = await client.query(
                         `INSERT INTO slip_line_items (slip_id, head_id, head_name, amount, paid_amount, is_carried_forward, note)
-                         VALUES ($1, $2, $3, $4, $5, FALSE, $6)`,
-                        [activeSlipId, it.head_id || null, it.head_name, it.billed_amount, directItemAlloc, it.note]
+                         VALUES ($1, $2, $3, $4, 0, FALSE, $5)
+                         RETURNING item_id, amount, head_name`,
+                        [activeSlipId, it.head_id || null, it.head_name, it.billed_amount, it.note]
                     );
-                    if (it.received_amount > directItemAlloc) {
-                        unallocatedCash += parseFloat((it.received_amount - directItemAlloc).toFixed(2));
-                    }
-                } else {
-                    unallocatedCash += it.received_amount;
+                    insertedBilledItems.push({
+                        item_id: insItem.rows[0].item_id,
+                        head_name: insItem.rows[0].head_name,
+                        billed_amount: parseFloat(insItem.rows[0].amount) || 0,
+                        requested_received: it.received_amount
+                    });
                 }
             }
 
-            if (unallocatedCash > 0) {
+            if (hasBilledAnnual && !ledgerRow.annual_billed_slip_id && ledgerAnnTotal > 0) {
+                await client.query(
+                    `UPDATE admission_fee_ledger SET annual_billed_slip_id = $1 WHERE ledger_id = $2 AND annual_billed_slip_id IS NULL`,
+                    [activeSlipId, ledgerRow.ledger_id]
+                );
+            }
+
+            // Compute slip total before cash & auto-apply wallet advance_balance on Case 1 new slips
+            let allItemsAfter = await client.query(
+                `SELECT head_name, amount, paid_amount FROM slip_line_items WHERE slip_id = $1`,
+                [activeSlipId]
+            );
+            const computeNetSlipTotal = (rowsList) => {
+                const rawSum = rowsList.reduce((s, li) => s + (parseFloat(li.amount) || 0), 0);
+                const trustedSum = rowsList
+                    .filter(li => !isTrustedExemptHead(li.head_name))
+                    .reduce((s, li) => s + (parseFloat(li.amount) || 0), 0);
+                return parseFloat(Math.max(0, isTrustedAccount ? trustedSum : rawSum).toFixed(2));
+            };
+
+            let newSlipTotal = computeNetSlipTotal(allItemsAfter.rows);
+
+            if (isNewSlip && snapshot && snapshot.advance_balance > 0 && newSlipTotal > 0) {
+                const autoAdvAdj = parseFloat(Math.min(snapshot.advance_balance, newSlipTotal).toFixed(2));
+                if (autoAdvAdj > 0) {
+                    if (effectiveFamilyId) {
+                        await client.query(
+                            `UPDATE families SET advance_balance = GREATEST(0, COALESCE(advance_balance, 0) - $1) WHERE family_id = $2`,
+                            [autoAdvAdj, effectiveFamilyId]
+                        );
+                    } else {
+                        await client.query(
+                            `UPDATE students SET advance_balance = GREATEST(0, COALESCE(advance_balance, 0) - $1) WHERE student_id = $2`,
+                            [autoAdvAdj, stu.student_id]
+                        );
+                    }
+                    await client.query(
+                        `INSERT INTO slip_line_items (slip_id, head_id, head_name, amount, paid_amount, is_carried_forward)
+                         VALUES ($1, NULL, 'Advance Fee Adjusted', $2, 0, FALSE)`,
+                        [activeSlipId, -autoAdvAdj]
+                    );
+                    await client.query(
+                        `UPDATE monthly_fee_slips SET advance_adjusted = COALESCE(advance_adjusted, 0) + $1 WHERE slip_id = $2`,
+                        [autoAdvAdj, activeSlipId]
+                    );
+                    prevAdvAdj = parseFloat((prevAdvAdj + autoAdvAdj).toFixed(2));
+                    allItemsAfter = await client.query(
+                        `SELECT head_name, amount, paid_amount FROM slip_line_items WHERE slip_id = $1`,
+                        [activeSlipId]
+                    );
+                    newSlipTotal = computeNetSlipTotal(allItemsAfter.rows);
+                }
+            }
+
+            const slipRemBeforePay = Math.max(0, newSlipTotal - prevSlipPaid);
+            const advanceSurplus = totalReceivingCash > slipRemBeforePay
+                ? parseFloat((totalReceivingCash - slipRemBeforePay).toFixed(2))
+                : 0;
+            const appliedToSlip = Math.min(slipRemBeforePay, totalReceivingCash);
+            let remainingBudget = appliedToSlip;
+
+            // Pass 1: Allocate up to requested amount directly onto newly billed items (capped by slip payable remaining)
+            for (const ins of insertedBilledItems) {
+                if (remainingBudget <= 0) break;
+                if (ins.requested_received <= 0) continue;
+                if (isTrustedAccount && isTrustedExemptHead(ins.head_name)) continue;
+                const alloc = parseFloat(Math.min(ins.billed_amount, ins.requested_received, remainingBudget).toFixed(2));
+                if (alloc > 0) {
+                    await client.query(
+                        `UPDATE slip_line_items SET paid_amount = paid_amount + $1 WHERE item_id = $2`,
+                        [alloc, ins.item_id]
+                    );
+                    remainingBudget = parseFloat((remainingBudget - alloc).toFixed(2));
+                }
+            }
+
+            // Pass 2: Allocate any remaining slip payment budget chronologically (Previous Balance -> Carried Forward -> Regular)
+            if (remainingBudget > 0) {
                 const existingLinesRes = await client.query(
                     `SELECT sli.item_id, sli.amount, COALESCE(sli.paid_amount, 0) AS paid_amount, sli.head_name
                      FROM slip_line_items sli
@@ -1750,37 +2205,23 @@ async function applyAdmissionMonthlyFeeActions(client, {
                     [activeSlipId]
                 );
                 for (const line of existingLinesRes.rows) {
-                    if (unallocatedCash <= 0) break;
+                    if (remainingBudget <= 0) break;
                     if (isTrustedAccount && isTrustedExemptHead(line.head_name)) continue;
-                    const remLine = Math.max(0, (parseFloat(line.amount) || 0) - (parseFloat(line.paid_amount) || 0));
+                    const amtNum = parseFloat(line.amount) || 0;
+                    if (amtNum <= 0) continue;
+                    const remLine = Math.max(0, amtNum - (parseFloat(line.paid_amount) || 0));
                     if (remLine > 0) {
-                        const addAlloc = parseFloat(Math.min(unallocatedCash, remLine).toFixed(2));
+                        const addAlloc = parseFloat(Math.min(remainingBudget, remLine).toFixed(2));
                         await client.query(
                             `UPDATE slip_line_items SET paid_amount = paid_amount + $1 WHERE item_id = $2`,
                             [addAlloc, line.item_id]
                         );
-                        unallocatedCash = parseFloat((unallocatedCash - addAlloc).toFixed(2));
+                        remainingBudget = parseFloat((remainingBudget - addAlloc).toFixed(2));
                     }
                 }
             }
 
-            const allItemsAfter = await client.query(
-                `SELECT head_name, amount, paid_amount FROM slip_line_items WHERE slip_id = $1`,
-                [activeSlipId]
-            );
-            const rawSum = allItemsAfter.rows.reduce((s, li) => s + (parseFloat(li.amount) || 0), 0);
-            const trustedSum = allItemsAfter.rows
-                .filter(li => !isTrustedExemptHead(li.head_name))
-                .reduce((s, li) => s + (parseFloat(li.amount) || 0), 0);
-            const newSlipTotal = parseFloat(Math.max(0, isTrustedAccount ? trustedSum : rawSum).toFixed(2));
-
-            const slipRemBeforePay = Math.max(0, newSlipTotal - prevSlipPaid);
-            const advanceSurplus = totalReceivingCash > slipRemBeforePay
-                ? parseFloat((totalReceivingCash - slipRemBeforePay).toFixed(2))
-                : 0;
-            const appliedToSlip = Math.min(slipRemBeforePay, totalReceivingCash);
             const newSlipPaid = parseFloat((prevSlipPaid + appliedToSlip).toFixed(2));
-
             const newSlipStatus = newSlipTotal <= 0
                 ? (isTrustedAccount ? 'satteled' : 'paid')
                 : (newSlipPaid >= newSlipTotal ? 'paid' : ((newSlipPaid > 0 || prevAdvAdj > 0) ? 'partial' : 'unpaid'));
@@ -1825,6 +2266,18 @@ async function applyAdmissionMonthlyFeeActions(client, {
                     ]
                 );
             }
+
+            // Bug 2 Fix: Run shared OPB & old-slip waterfall whenever PB line items received payment
+            await runPreviousBalanceWaterfall(client, {
+                slipId: activeSlipId,
+                slipYear: sYear,
+                slipMonth: sMonth,
+                pbPaidBefore,
+                paymentDate: effectivePayDate,
+                paymentMethod,
+                receivedBy,
+                referenceNo
+            });
 
             await syncAnnualLedgerFromSlip(client, activeSlipId);
         }
@@ -1953,7 +2406,7 @@ router.get('/admission-fees/student/:student_id', async (req, res) => {
                 COALESCE(afl.annual_discount, 0) AS annual_discount,
                 GREATEST(0, COALESCE(afl.annual_total, 0) - COALESCE(afl.annual_paid, 0) - COALESCE(afl.annual_discount, 0)) AS annual_remaining,
                 COALESCE(afl.annual_status, 'paid') AS annual_status,
-                s.first_name, s.last_name, s.admission_no, s.monthly_fee, s.father_name, s.family_id,
+                s.first_name, s.last_name, s.admission_no, s.monthly_fee, s.father_name, s.family_id, s.class_id,
                 c.class_name, sec.section_name
             FROM admission_fee_ledger afl
             JOIN students s ON afl.student_id = s.student_id
@@ -1965,6 +2418,142 @@ router.get('/admission-fees/student/:student_id', async (req, res) => {
         const payments = await pool.query(`SELECT * FROM admission_fee_payments WHERE ledger_id=$1 ORDER BY payment_date DESC, payment_id DESC`, [ledger.rows[0].ledger_id]);
         res.json({ ledger: ledger.rows[0], payments: payments.rows });
     } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// POST /fee-slips/admission-fees/ensure/:student_id
+// Ensures a student (even 0 admission/annual fee) has an admission_fee_ledger row so Same/Next month actions can open
+router.post('/admission-fees/ensure/:student_id', async (req, res) => {
+    try {
+        const studentId = parseInt(req.params.student_id, 10);
+        if (isNaN(studentId)) return res.status(400).json({ error: 'Invalid student_id' });
+        const stuRes = await pool.query(
+            `SELECT student_id, admission_date, admission_fee, annual_fee FROM students WHERE student_id = $1`,
+            [studentId]
+        );
+        if (stuRes.rows.length === 0) return res.status(404).json({ error: 'Student not found' });
+        const stu = stuRes.rows[0];
+        const admFeeVal = Math.max(0, parseFloat(stu.admission_fee) || 0);
+        const annFeeVal = Math.max(0, parseFloat(stu.annual_fee) || 0);
+        const activeYear = await getActiveAcademicYear(pool);
+
+        await pool.query(
+            `INSERT INTO admission_fee_ledger
+                (student_id, total_amount, paid_amount, status, annual_total, annual_paid, annual_discount, annual_status, admission_date, notes, academic_year_id)
+             VALUES ($1::int, $2::numeric, 0, $3::varchar, $4::numeric, 0, 0, $5::varchar, $6::date, 'Ensured on demand', $7::int)
+             ON CONFLICT (student_id) DO NOTHING`,
+            [
+                studentId,
+                admFeeVal,
+                admFeeVal > 0 ? 'unpaid' : 'paid',
+                annFeeVal,
+                annFeeVal > 0 ? 'unpaid' : 'paid',
+                stu.admission_date || pktDateStr(),
+                activeYear?.id || null
+            ]
+        );
+
+        const ledger = await pool.query(`
+            SELECT afl.*, (afl.total_amount - afl.paid_amount - COALESCE(afl.discount_amount, 0)) AS remaining_amount,
+                COALESCE(afl.annual_total, 0) AS annual_total,
+                COALESCE(afl.annual_paid, 0) AS annual_paid,
+                COALESCE(afl.annual_discount, 0) AS annual_discount,
+                GREATEST(0, COALESCE(afl.annual_total, 0) - COALESCE(afl.annual_paid, 0) - COALESCE(afl.annual_discount, 0)) AS annual_remaining,
+                COALESCE(afl.annual_status, 'paid') AS annual_status,
+                s.first_name, s.last_name, s.admission_no, s.monthly_fee, s.father_name, s.family_id,
+                c.class_id, c.class_name, sec.section_name
+            FROM admission_fee_ledger afl
+            JOIN students s ON afl.student_id = s.student_id
+            LEFT JOIN classes c ON s.class_id = c.class_id
+            LEFT JOIN sections sec ON s.section_id = sec.section_id
+            WHERE afl.student_id = $1`, [studentId]);
+        await hydrateAdmissionLedgersMeta(pool, ledger.rows);
+        const payments = await pool.query(
+            `SELECT * FROM admission_fee_payments WHERE ledger_id=$1 ORDER BY payment_date DESC, payment_id DESC`,
+            [ledger.rows[0].ledger_id]
+        );
+        res.json({ ledger: ledger.rows[0], payments: payments.rows });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// DELETE /fee-slips/admission-fees/payments/:payment_id
+// Reverses an admission_fee_payments transaction cleanly & keeps Annual synced if linked to a monthly slip
+router.delete('/admission-fees/payments/:payment_id', async (req, res) => {
+    const client = await pool.connect();
+    try {
+        const paymentId = parseInt(req.params.payment_id, 10);
+        if (isNaN(paymentId)) return res.status(400).json({ error: 'Invalid payment_id' });
+
+        await client.query('BEGIN');
+        const payRes = await client.query(
+            `SELECT afp.*, afl.academic_year_id, afl.total_amount, afl.annual_total, afl.annual_billed_slip_id, ay.is_active AS is_year_active, ay.year_name
+             FROM admission_fee_payments afp
+             JOIN admission_fee_ledger afl ON afl.ledger_id = afp.ledger_id
+             LEFT JOIN academic_years ay ON ay.id = afl.academic_year_id
+             WHERE afp.payment_id = $1
+             FOR UPDATE OF afp, afl`,
+            [paymentId]
+        );
+        if (payRes.rows.length === 0) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ error: 'Admission payment record not found' });
+        }
+        const p = payRes.rows[0];
+        if (p.academic_year_id && p.is_year_active === false) {
+            await client.query('ROLLBACK');
+            return res.status(403).json({
+                error: `Fiscal/Academic Year (${p.year_name || 'Closed'}) is closed. Admission payments from closed years cannot be reversed.`
+            });
+        }
+
+        await client.query(`DELETE FROM admission_fee_payments WHERE payment_id = $1`, [paymentId]);
+
+        const sumRes = await client.query(
+            `SELECT COALESCE(SUM(amount_paid), 0) AS sum_paid,
+                    COALESCE(SUM(discount_amount), 0) AS sum_disc,
+                    COALESCE(SUM(COALESCE(annual_amount_paid, 0)), 0) AS sum_ann_paid,
+                    COALESCE(SUM(COALESCE(annual_discount_amount, 0)), 0) AS sum_ann_disc
+             FROM admission_fee_payments
+             WHERE ledger_id = $1`,
+            [p.ledger_id]
+        );
+        const s = sumRes.rows[0];
+        const admTotal = parseFloat(p.total_amount || 0);
+        const newPaid = parseFloat(s.sum_paid || 0);
+        const newDisc = parseFloat(s.sum_disc || 0);
+        const newAdmStatus = admTotal <= 0
+            ? 'paid'
+            : ((newPaid + newDisc) >= admTotal ? 'paid' : ((newPaid + newDisc) > 0 ? 'partial' : 'unpaid'));
+
+        const annTotal = parseFloat(p.annual_total || 0);
+        const directAnnPaid = parseFloat(s.sum_ann_paid || 0);
+        const newAnnDisc = parseFloat(s.sum_ann_disc || 0);
+        const newAnnStatus = annTotal <= 0
+            ? 'paid'
+            : ((directAnnPaid + newAnnDisc) >= annTotal ? 'paid' : ((directAnnPaid + newAnnDisc) > 0 ? 'partial' : 'unpaid'));
+
+        await client.query(
+            `UPDATE admission_fee_ledger
+             SET paid_amount = $1, discount_amount = $2, status = $3,
+                 annual_paid = $4, annual_discount = $5, annual_status = $6
+             WHERE ledger_id = $7`,
+            [newPaid, newDisc, newAdmStatus, directAnnPaid, newAnnDisc, newAnnStatus, p.ledger_id]
+        );
+
+        if (p.annual_billed_slip_id) {
+            await syncAnnualLedgerFromSlip(client, p.annual_billed_slip_id);
+        }
+
+        await client.query('COMMIT');
+        res.json({ message: 'Admission fee payment reversed successfully', ledger_id: p.ledger_id });
+    } catch (err) {
+        await client.query('ROLLBACK');
+        console.error('Error reversing admission payment:', err);
+        res.status(500).json({ error: err.message });
+    } finally {
+        client.release();
+    }
 });
 
 // GET /fee-slips/admission-fees/:ledger_id
@@ -2056,10 +2645,33 @@ router.post('/admission-fees/:ledger_id/monthly-fee-action', async (req, res) =>
         });
 
         await client.query('COMMIT');
+        const updatedLedgerRes = await pool.query(`
+            SELECT afl.*, (afl.total_amount - afl.paid_amount - COALESCE(afl.discount_amount, 0)) AS remaining_amount,
+                   COALESCE(afl.annual_total, 0) AS annual_total,
+                   COALESCE(afl.annual_paid, 0) AS annual_paid,
+                   COALESCE(afl.annual_discount, 0) AS annual_discount,
+                   GREATEST(0, COALESCE(afl.annual_total, 0) - COALESCE(afl.annual_paid, 0) - COALESCE(afl.annual_discount, 0)) AS annual_remaining,
+                   COALESCE(afl.annual_status, 'paid') AS annual_status,
+                   afl.annual_billed_slip_id,
+                   mfs_ann.month AS annual_slip_month,
+                   mfs_ann.year AS annual_slip_year,
+                   mfs_ann.status AS annual_slip_status,
+                   s.family_id, s.first_name, s.last_name, s.admission_no, s.monthly_fee, s.class_id,
+                   c.class_name, sec.section_name
+            FROM admission_fee_ledger afl
+            JOIN students s ON s.student_id = afl.student_id
+            LEFT JOIN classes c ON s.class_id = c.class_id
+            LEFT JOIN sections sec ON s.section_id = sec.section_id
+            LEFT JOIN monthly_fee_slips mfs_ann ON mfs_ann.slip_id = afl.annual_billed_slip_id
+            WHERE afl.ledger_id = $1
+        `, [ledgerId]);
+        await hydrateAdmissionLedgersMeta(pool, updatedLedgerRes.rows);
+
         res.status(201).json({
             message: hasSame && hasNext
                 ? 'Same-month fee processed & next-month fee scheduled'
                 : (hasNext ? 'Fee scheduled for next coming month voucher' : 'Same-month fee processed and linked with Monthly Fee Records'),
+            ledger: updatedLedgerRes.rows[0] || null,
             same_month_slip: result.sameMonthSlip,
             created_adjustments: result.createdAdjustments
         });
@@ -2209,7 +2821,8 @@ router.post('/admission-fees/:ledger_id/pay', async (req, res) => {
                    COALESCE(afl.annual_discount, 0) AS annual_discount,
                    GREATEST(0, COALESCE(afl.annual_total, 0) - COALESCE(afl.annual_paid, 0) - COALESCE(afl.annual_discount, 0)) AS annual_remaining,
                    COALESCE(afl.annual_status, 'paid') AS annual_status,
-                   s.family_id, s.first_name, s.last_name, s.admission_no, s.monthly_fee
+                   afl.annual_billed_slip_id,
+                   s.family_id, s.first_name, s.last_name, s.admission_no, s.monthly_fee, s.class_id
             FROM admission_fee_ledger afl
             JOIN students s ON s.student_id = afl.student_id
             WHERE afl.ledger_id = $1
@@ -2976,121 +3589,16 @@ router.post('/:id/pay', async (req, res) => {
 
         // ── Previous Balance Waterfall ─────────────────────────────────────────
         // When prev_balance line is paid: 1) settle OPB first, 2) then oldest slips
-        const pbItems = await client.query(
-            `SELECT sli.amount, sli.paid_amount, mfs.family_id
-             FROM slip_line_items sli
-             JOIN monthly_fee_slips mfs ON mfs.slip_id = sli.slip_id
-             LEFT JOIN fee_heads fh ON fh.head_id = sli.head_id
-             WHERE sli.slip_id = $1 AND (
-                 fh.head_type = 'prev_balance'
-                 OR sli.head_name ILIKE '%previous balance%'
-                 OR sli.head_name ILIKE '%opening balance%'
-             )`,
-            [id]
-        );
-        if (pbItems.rows.length > 0 && pbItems.rows[0].family_id) {
-            const pbAmount = pbItems.rows.reduce((s, r) => s + parseFloat(r.amount || 0), 0);
-            const pbPaidAfter = pbItems.rows.reduce((s, r) => s + parseFloat(r.paid_amount || 0), 0);
-            const familyId = pbItems.rows[0].family_id;
-
-            // Compute actual incremental payment allocated to PB line items so adding Case B extra charges never re-triggers OPB/old-slip waterfall
-            let pbThisPayment = Math.max(0, parseFloat((pbPaidAfter - pbPaidBefore).toFixed(2)));
-
-            if (pbThisPayment > 0) {
-                // ── Step 1: Settle OPB first (oldest debt, pre-system dues) ──────
-                const fam = await client.query(
-                    `SELECT opening_balance, opening_balance_paid FROM families WHERE family_id = $1 FOR UPDATE`,
-                    [familyId]
-                );
-                if (fam.rows.length > 0) {
-                    const opbTotal = parseFloat(fam.rows[0].opening_balance) || 0;
-                    const opbPaid = parseFloat(fam.rows[0].opening_balance_paid) || 0;
-                    const opbRemain = Math.max(0, opbTotal - opbPaid);
-                    const opbSettle = parseFloat(Math.min(pbThisPayment, opbRemain).toFixed(2));
-                    if (opbSettle > 0) {
-                        await client.query(
-                            `UPDATE families SET opening_balance_paid = opening_balance_paid + $1 WHERE family_id = $2`,
-                            [opbSettle, familyId]
-                        );
-                        await client.query(
-                            `INSERT INTO family_opb_payments
-                                (family_id, amount, payment_date, payment_method, received_by, reference_no, notes)
-                             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-                            [familyId, opbSettle, payment_date || pktDateStr(),
-                                payment_method || 'cash', received_by || null,
-                                reference_no || null, `Auto via fee slip #${id}`]
-                        );
-                        pbThisPayment = parseFloat((pbThisPayment - opbSettle).toFixed(2));
-                    }
-                }
-
-                // ── Step 2: Settle oldest unpaid previous slips (waterfall) ────
-                // Exclude prev_balance + admission fee line items from each old slip's
-                // total so we only settle actual fee amounts (no double-counting)
-                if (pbThisPayment > 0) {
-                    const oldSlips = await client.query(
-                        `SELECT mfs.slip_id, mfs.total_amount, mfs.paid_amount,
-                                COALESCE(excl.excl_sum, 0) AS excl_sum
-                         FROM monthly_fee_slips mfs
-                         LEFT JOIN (
-                             SELECT sli.slip_id, SUM(sli.amount) AS excl_sum
-                             FROM slip_line_items sli
-                             LEFT JOIN fee_heads fh ON fh.head_id = sli.head_id
-                             WHERE fh.head_type = 'prev_balance'
-                                OR sli.head_name ILIKE '%previous balance%'
-                                OR sli.head_name ILIKE '%opening balance%'
-                                OR fh.head_name  ILIKE '%admission%'
-                                OR sli.head_name ILIKE '%admission%'
-                             GROUP BY sli.slip_id
-                         ) excl ON excl.slip_id = mfs.slip_id
-                         WHERE mfs.family_id = $1
-                           AND mfs.slip_id  != $2
-                           AND mfs.status   != 'paid'
-                           AND (mfs.year < $3 OR (mfs.year = $3 AND mfs.month < $4))
-                         ORDER BY mfs.year ASC, mfs.month ASC`,
-                        [familyId, id, cur.year, cur.month]
-                    );
-                    for (const old of oldSlips.rows) {
-                        if (pbThisPayment <= 0) break;
-                        const oldTotal = parseFloat(old.total_amount);
-                        const oldPaid = parseFloat(old.paid_amount);
-                        const oldOwed = Math.max(0, oldTotal - oldPaid);
-                        if (oldOwed > 0) {
-                            const settle = parseFloat(Math.min(pbThisPayment, oldOwed).toFixed(2));
-                            const newOldPaid = parseFloat((oldPaid + settle).toFixed(2));
-                            const newOldStat = newOldPaid >= oldTotal ? 'paid' : 'partial';
-                            await client.query(
-                                `UPDATE monthly_fee_slips SET paid_amount=$1, status=$2 WHERE slip_id=$3`,
-                                [newOldPaid, newOldStat, old.slip_id]
-                            );
-
-                            // Also settle line items on old slip chronologically
-                            const oldLines = await client.query(
-                                `SELECT item_id, amount, paid_amount FROM slip_line_items WHERE slip_id = $1 ORDER BY item_id ASC`,
-                                [old.slip_id]
-                            );
-                            let settleLineUnalloc = settle;
-                            for (const ol of oldLines.rows) {
-                                if (settleLineUnalloc <= 0) break;
-                                const olAmt = parseFloat(ol.amount);
-                                const olPaid = parseFloat(ol.paid_amount);
-                                const olRem = Math.max(0, olAmt - olPaid);
-                                if (olRem > 0) {
-                                    const thisLineAlloc = parseFloat(Math.min(settleLineUnalloc, olRem).toFixed(2));
-                                    await client.query(
-                                        `UPDATE slip_line_items SET paid_amount = paid_amount + $1 WHERE item_id = $2`,
-                                        [thisLineAlloc, ol.item_id]
-                                    );
-                                    settleLineUnalloc = parseFloat((settleLineUnalloc - thisLineAlloc).toFixed(2));
-                                }
-                            }
-
-                            pbThisPayment = parseFloat((pbThisPayment - settle).toFixed(2));
-                        }
-                    }
-                }
-            }
-        }
+        await runPreviousBalanceWaterfall(client, {
+            slipId: id,
+            slipYear: cur.year,
+            slipMonth: cur.month,
+            pbPaidBefore,
+            paymentDate: payment_date || pktDateStr(),
+            paymentMethod: payment_method,
+            receivedBy: received_by,
+            referenceNo: reference_no
+        });
         // ─────────────────────────────────────────────────────────────────────
         await syncAnnualLedgerFromSlip(client, id);
 

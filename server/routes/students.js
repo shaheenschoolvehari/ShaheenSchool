@@ -1412,12 +1412,13 @@ router.post('/', upload.fields([{ name: 'image', maxCount: 1 }, { name: 'documen
 
         // -------------------------------------------------------
         // AUTO-CREATE ADMISSION & ANNUAL FEE LEDGER
-        // If admission_fee > 0 OR annual_fee > 0, create/update a ledger entry
-        // tracking Admission Fee & Annual Fee until collected or moved to monthly slip.
+        // Create/update an Admission Fee Ledger entry for every new admission
+        // (including 0-fee admissions as 'paid' with Rs 0 totals) so Same-Month / Next-Month
+        // fee scheduling and collection are accessible on /fees/admission for all students.
         // -------------------------------------------------------
-        const admFeeVal = parseFloat(admission_fee) || 0;
-        const annFeeVal = parseFloat(annual_fee) || 0;
-        if (admFeeVal > 0 || annFeeVal > 0) {
+        const admFeeVal = Math.max(0, parseFloat(admission_fee) || 0);
+        const annFeeVal = Math.max(0, parseFloat(annual_fee) || 0);
+        {
             const activeYearRes = await client.query("SELECT id FROM academic_years WHERE is_active = TRUE ORDER BY id DESC LIMIT 1");
             const activeYearId = activeYearRes.rows[0]?.id || null;
             const initialAdmStatus = admFeeVal > 0 ? 'unpaid' : 'paid';
