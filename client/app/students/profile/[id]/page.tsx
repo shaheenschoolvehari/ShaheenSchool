@@ -1457,7 +1457,9 @@ export default function StudentProfile({ params }: { params: { id: string } }) {
                                                         </thead>
                                                         <tbody>
                                                             {familySlips.map((monthSlip, idx) => {
-                                                                const isMonthSettled = ['satteled', 'settled'].includes((monthSlip.status || '').toLowerCase());
+                                                                const isPaidByAdvance = Number(monthSlip.advance_adjusted || 0) > 0 && Number(monthSlip.family_total_billed || 0) <= Number(monthSlip.family_total_paid || 0);
+                                                                const isMonthSettled = !isPaidByAdvance && ['satteled', 'settled'].includes((monthSlip.status || '').toLowerCase());
+                                                                const displayStatus = isPaidByAdvance ? 'paid' : (monthSlip.status || 'unpaid');
                                                                 const remainingBalance = isMonthSettled ? 0 : Math.max(0, Number(monthSlip.family_total_billed || 0) - Number(monthSlip.family_total_paid || 0));
                                                                 const subDate = monthSlip.last_submission_date
                                                                     ? new Date(monthSlip.last_submission_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
@@ -1585,13 +1587,13 @@ export default function StudentProfile({ params }: { params: { id: string } }) {
                                                                                 <span className="badge px-3 py-2 rounded-pill" style={{ backgroundColor: '#e0f2fe', color: '#0369a1', border: '1px solid #bae6fd', fontWeight: 600 }}>
                                                                                     <i className="bi bi-shield-check me-1"></i>SETTLED
                                                                                 </span>
-                                                                            ) : ((monthSlip.status || '').toLowerCase() === 'advanced' || Number(monthSlip.advance_surplus || 0) > 0) ? (
+                                                                            ) : (displayStatus.toLowerCase() === 'advanced' || Number(monthSlip.advance_surplus || 0) > 0) ? (
                                                                                 <span className="badge px-3 py-2 rounded-pill" style={{ backgroundColor: '#e0e7ff', color: '#4338ca', border: '1px solid #c7d2fe', fontWeight: 600 }}>
                                                                                     <i className="bi bi-wallet2 me-1"></i>ADVANCED
                                                                                 </span>
                                                                             ) : (
-                                                                                <span className={`badge px-3 py-2 rounded-pill ${monthSlip.status === 'paid' ? 'bg-success bg-opacity-10 text-success border border-success' : monthSlip.status === 'partial' ? 'bg-warning bg-opacity-10 text-warning border border-warning' : 'bg-danger bg-opacity-10 text-danger border border-danger'}`}>
-                                                                                    {monthSlip.status.toUpperCase()}
+                                                                                <span className={`badge px-3 py-2 rounded-pill ${displayStatus === 'paid' ? 'bg-success bg-opacity-10 text-success border border-success' : displayStatus === 'partial' ? 'bg-warning bg-opacity-10 text-warning border border-warning' : 'bg-danger bg-opacity-10 text-danger border border-danger'}`}>
+                                                                                    {displayStatus.toUpperCase()}
                                                                                 </span>
                                                                             )}
                                                                         </td>
