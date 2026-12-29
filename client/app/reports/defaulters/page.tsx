@@ -1,13 +1,14 @@
 'use client';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import * as XLSX from 'xlsx';
+import JSZip from 'jszip';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'https://shaheenschool.onrender.com';
 
 type AcademicYear = { id: number; year_name: string; is_active: boolean; status: string; start_date?: string; end_date?: string };
 type ClassItem = { class_id: number; class_name: string };
 type SectionItem = { section_id: number; section_name: string; class_id: number };
-type AvailableMonth = { value: string; label: string; months: number[] };
+type AvailableMonth = { value: string; label: string; months: number[]; year?: number };
 
 type CoveredStudent = {
     student_id: number;
@@ -17,6 +18,8 @@ type CoveredStudent = {
     class_name: string;
     section_name: string;
     monthly_fee: number;
+    is_lead?: boolean;
+    class_rank?: number;
 };
 
 type DefaulterFamily = {
@@ -25,8 +28,11 @@ type DefaulterFamily = {
     family_name: string;
     father_name: string;
     father_phone: string;
+    lead_student_id?: number;
     lead_student_name: string;
     lead_admission_no: string;
+    lead_class_name?: string;
+    lead_class_rank?: number;
     class_name: string;
     children_count: number;
     covered_students: CoveredStudent[];
@@ -42,13 +48,14 @@ type DefaulterFamily = {
     paid_in_period: number;
     advance_adjusted: number;
     balance_due: number;
-    status: 'unpaid' | 'partial';
+    status: 'unpaid' | 'partial' | 'paid' | 'settled';
 };
 
 type DefaulterStudent = {
     row_key: string;
     slip_id: number;
     student_id: number;
+    is_lead?: boolean;
     admission_no: string;
     roll_no?: string;
     student_name: string;
@@ -56,6 +63,7 @@ type DefaulterStudent = {
     father_phone: string;
     family_id: string | number;
     class_name: string;
+    class_rank?: number;
     section_name: string;
     children_count: number;
     student_fee_share: number;
@@ -63,7 +71,7 @@ type DefaulterStudent = {
     balance_due: number;
     total_billed_latest: number;
     paid_latest: number;
-    status: 'unpaid' | 'partial';
+    status: 'unpaid' | 'partial' | 'paid' | 'settled';
 };
 
 type DefaulterSummary = {
@@ -92,6 +100,60 @@ function fmtPKR(n?: number | null) {
     return 'Rs. ' + Number(n || 0).toLocaleString('en-PK', { maximumFractionDigits: 0 });
 }
 
+function getPktYear(dateStr?: string | null): string | null {
+    if (!dateStr) return null;
+    const trimmed = String(dateStr).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed.slice(0, 4);
+    const d = new Date(trimmed);
+    if (isNaN(d.getTime())) return null;
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Karachi',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).format(d).slice(0, 4);
+}
+
+function getClassPriorityRank(className?: string | null): number {
+    if (!className) return -50;
+    const name = String(className).trim().toLowerCase();
+    if (name.includes('nursery')) return -1;
+    if (name.includes('reception') || name.includes('play') || name.includes('pg') || name.includes('daycare') || name.includes('montessori')) return -2;
+    if (name.includes('prep') || name.includes('kg') || name.includes('kindergarten') || name.includes('pre-primary')) return 0;
+    const twoDigit = name.match(/\b(1[0-2])(?:st|nd|rd|th)?\b/);
+    if (twoDigit) return parseInt(twoDigit[1], 10);
+    const oneDigit = name.match(/\b(\d+)(?:st|nd|rd|th)?\b/) || name.match(/(\d+)/);
+    if (oneDigit) return parseInt(oneDigit[1], 10);
+    if (/\bxii\b/.test(name)) return 12;
+    if (/\bxi\b/.test(name)) return 11;
+    if (/\bx\b/.test(name)) return 10;
+    if (/\bix\b/.test(name)) return 9;
+    if (/\bviii\b/.test(name)) return 8;
+    if (/\bvii\b/.test(name)) return 7;
+    if (/\bvi\b/.test(name)) return 6;
+    if (/\bv\b/.test(name)) return 5;
+    if (/\biv\b/.test(name)) return 4;
+    if (/\biii\b/.test(name)) return 3;
+    if (/\bii\b/.test(name)) return 2;
+    if (/\bi\b/.test(name)) return 1;
+    return -50;
+}
+
+function resolveSchoolLogoUrl(raw?: string | null): string {
+    const fallback = typeof window !== 'undefined' ? `${window.location.origin}/icon.png` : `${API}/icon.png`;
+    if (!raw || !raw.trim()) return fallback;
+    const s = raw.trim();
+    if (s.startsWith('data:') || s.startsWith('http://') || s.startsWith('https://')) return s;
+    return `${API.replace(/\/+$/, '')}/${s.replace(/^\/+/, '')}`;
+}
+
+function getDefaulterStatusStyle(status: string) {
+    if (status === 'paid') return { background: '#dcfce7', color: '#15803d', border: '#86efac' };
+    if (status === 'settled') return { background: '#cffafe', color: '#0e7490', border: '#67e8f9' };
+    if (status === 'partial') return { background: '#ffedd5', color: '#c2410c', border: '#fed7aa' };
+    return { background: '#fee2e2', color: '#b91c1c', border: '#fca5a5' };
+}
+
 export default function DefaultersReportPage() {
     const now = new Date();
     const [years, setYears] = useState<AcademicYear[]>([]);
@@ -112,9 +174,9 @@ export default function DefaultersReportPage() {
 
     const [classId, setClassId] = useState<string>('');
     const [sectionId, setSectionId] = useState<string>('');
-    const [defaulterType, setDefaulterType] = useState<'all' | 'unpaid' | 'partial'>('all');
+    const [defaulterType, setDefaulterType] = useState<'all' | 'unpaid' | 'partial' | 'all_records'>('all');
     const [minBalance, setMinBalance] = useState<string>('');
-    const [sortBy, setSortBy] = useState<'balance_desc' | 'class_asc' | 'name_asc'>('balance_desc');
+    const [sortBy, setSortBy] = useState<'class_desc' | 'balance_desc' | 'name_asc'>('class_desc');
     const [viewMode, setViewMode] = useState<'family' | 'student'>('family');
     const [searchKeyword, setSearchKeyword] = useState<string>('');
     const [remarksColLabel, setRemarksColLabel] = useState<string>('Remarks / Action Notes');
@@ -122,7 +184,7 @@ export default function DefaultersReportPage() {
     const [defaulters, setDefaulters] = useState<DefaulterFamily[]>([]);
     const [studentDefaulters, setStudentDefaulters] = useState<DefaulterStudent[]>([]);
     const [summary, setSummary] = useState<DefaulterSummary | null>(null);
-    const [schoolInfo, setSchoolInfo] = useState<{ school_name?: string; school_address?: string; phone?: string }>({});
+    const [schoolInfo, setSchoolInfo] = useState<{ school_name?: string; school_address?: string; phone?: string; logo_url?: string }>({});
     const [loading, setLoading] = useState<boolean>(false);
     const [error, setError] = useState<string>('');
     const printRef = useRef<HTMLDivElement>(null);
@@ -140,14 +202,26 @@ export default function DefaultersReportPage() {
             .catch(console.error);
         fetch(`${API}/academic/classes`).then(r => r.json()).then(setClasses).catch(console.error);
         fetch(`${API}/academic/sections`).then(r => r.json()).then(setSections).catch(console.error);
-        fetch(`${API}/system/settings`).then(r => r.json()).then(d => { if (d && typeof d === 'object') setSchoolInfo(d); }).catch(() => {});
+        fetch(`${API}/settings`)
+            .then(r => r.json())
+            .then(d => {
+                if (d && typeof d === 'object') {
+                    setSchoolInfo({
+                        school_name: d.school_name || '',
+                        school_address: d.address || d.school_address || '',
+                        phone: d.contact_number || d.phone || '',
+                        logo_url: resolveSchoolLogoUrl(d.logo_url)
+                    });
+                }
+            })
+            .catch(() => {});
     }, []);
 
     useEffect(() => {
         if (!academicYearId) return;
         setLoadingMonths(true);
         const selYear = years.find(y => String(y.id) === academicYearId);
-        const yParam = selYear?.start_date ? new Date(selYear.start_date).getFullYear().toString() : year;
+        const yParam = getPktYear(selYear?.start_date) || year;
         if (yParam) setYear(yParam);
 
         fetch(`${API}/fee-slips/available-months?academic_year_id=${academicYearId}`)
@@ -162,13 +236,15 @@ export default function DefaultersReportPage() {
                     setMonth(defVal);
                     setRangeFromMonth(list[0].value);
                     setRangeToMonth(defVal);
-                    const fM = list[0].months[0] || 1;
+                    const firstItem = list[0];
+                    const fM = firstItem.months[0] || 1;
+                    const fYStr = firstItem.year ? String(firstItem.year) : (yParam || year);
                     const lItem = list[list.length - 1];
                     const lM = lItem.months[lItem.months.length - 1] || 12;
-                    const yStr = yParam || year;
-                    const endDays = new Date(parseInt(yStr, 10), lM, 0).getDate();
-                    setFromDate(`${yStr}-${String(fM).padStart(2, '0')}-01`);
-                    setToDate(`${yStr}-${String(lM).padStart(2, '0')}-${String(endDays).padStart(2, '0')}`);
+                    const lYStr = lItem.year ? String(lItem.year) : (yParam || year);
+                    const endDays = new Date(parseInt(lYStr, 10), lM, 0).getDate();
+                    setFromDate(`${fYStr}-${String(fM).padStart(2, '0')}-01`);
+                    setToDate(`${lYStr}-${String(lM).padStart(2, '0')}-${String(endDays).padStart(2, '0')}`);
                 } else {
                     setMonth('');
                 }
@@ -203,6 +279,11 @@ export default function DefaultersReportPage() {
         return '';
     }, [periodMode, month, rangeFromMonth, rangeToMonth, availableMonths]);
 
+    const effectiveSingleYear = useMemo(() => {
+        const matched = availableMonths.find(m => m.value === month);
+        return matched?.year ? String(matched.year) : year;
+    }, [availableMonths, month, year]);
+
     const loadReport = async () => {
         if (periodMode === 'date_range' && (!fromDate || !toDate)) {
             setError('Please select both From Date and To Date');
@@ -215,9 +296,12 @@ export default function DefaultersReportPage() {
             if (periodMode === 'date_range') {
                 if (fromDate) params.append('from_date', fromDate);
                 if (toDate) params.append('to_date', toDate);
-            } else if (periodMode === 'single' || periodMode === 'month_range') {
+            } else if (periodMode === 'single') {
                 if (selectedMonthParam) params.append('month', selectedMonthParam);
-                if (year) params.append('year', year);
+                if (effectiveSingleYear) params.append('year', effectiveSingleYear);
+            } else if (periodMode === 'month_range') {
+                if (selectedMonthParam) params.append('month', selectedMonthParam);
+                if (!academicYearId && year) params.append('year', year);
             }
             if (classId) params.append('class_id', classId);
             if (sectionId) params.append('section_id', sectionId);
@@ -238,10 +322,10 @@ export default function DefaultersReportPage() {
     };
 
     useEffect(() => {
-        if (academicYearId && (periodMode === 'all' || (periodMode === 'single' && month && year))) {
+        if (academicYearId && (periodMode === 'all' || (periodMode === 'single' && month && effectiveSingleYear))) {
             loadReport();
         }
-    }, [academicYearId, month]);
+    }, [academicYearId, month, effectiveSingleYear]);
 
     const activeYearName = years.find(y => String(y.id) === academicYearId)?.year_name || 'All Years';
     const classLabel = classId ? classes.find(c => String(c.class_id) === classId)?.class_name || '' : 'All Classes';
@@ -251,13 +335,17 @@ export default function DefaultersReportPage() {
         if (periodMode === 'all') return `All Active Pending Dues (${activeYearName})`;
         if (periodMode === 'date_range') return `${fromDate || '...'} to ${toDate || '...'}`;
         if (periodMode === 'month_range') {
-            const fLbl = availableMonths.find(m => m.value === rangeFromMonth)?.label || rangeFromMonth;
-            const tLbl = availableMonths.find(m => m.value === rangeToMonth)?.label || rangeToMonth;
-            return `${fLbl} – ${tLbl} ${year}`;
+            const fObj = availableMonths.find(m => m.value === rangeFromMonth);
+            const tObj = availableMonths.find(m => m.value === rangeToMonth);
+            const fLbl = fObj ? `${fObj.label}${fObj.year ? ` ${fObj.year}` : ''}` : rangeFromMonth;
+            const tLbl = tObj ? `${tObj.label}${tObj.year ? ` ${tObj.year}` : ''}` : rangeToMonth;
+            return `${fLbl} – ${tLbl}`;
         }
-        const mLbl = availableMonths.find(m => m.value === month)?.label || month;
-        return `${mLbl} ${year}`;
-    }, [periodMode, activeYearName, fromDate, toDate, rangeFromMonth, rangeToMonth, month, year, availableMonths]);
+        const mObj = availableMonths.find(m => m.value === month);
+        const mLbl = mObj?.label || month;
+        const mYr = mObj?.year ? String(mObj.year) : effectiveSingleYear;
+        return `${mLbl} ${mYr}`;
+    }, [periodMode, activeYearName, fromDate, toDate, rangeFromMonth, rangeToMonth, month, effectiveSingleYear, availableMonths]);
 
     const filteredDefaulters = useMemo(() => {
         const q = searchKeyword.toLowerCase().trim();
@@ -272,9 +360,19 @@ export default function DefaultersReportPage() {
             )
             : [...defaulters];
 
-        if (sortBy === 'balance_desc') list.sort((a, b) => b.balance_due - a.balance_due);
-        else if (sortBy === 'class_asc') list.sort((a, b) => (a.class_name || '').localeCompare(b.class_name || '') || (a.father_name || '').localeCompare(b.father_name || ''));
-        else list.sort((a, b) => (a.father_name || a.lead_student_name || '').localeCompare(b.father_name || b.lead_student_name || ''));
+        const getFamRank = (d: DefaulterFamily) => {
+            if (typeof d.lead_class_rank === 'number') return d.lead_class_rank;
+            if (d.covered_students?.length) return Math.max(...d.covered_students.map(m => getClassPriorityRank(m.class_name)));
+            return getClassPriorityRank(d.lead_class_name || d.class_name);
+        };
+
+        if (sortBy === 'class_desc') {
+            list.sort((a, b) => (getFamRank(b) - getFamRank(a)) || (b.balance_due - a.balance_due) || (a.father_name || '').localeCompare(b.father_name || ''));
+        } else if (sortBy === 'balance_desc') {
+            list.sort((a, b) => b.balance_due - a.balance_due);
+        } else {
+            list.sort((a, b) => (a.father_name || a.lead_student_name || '').localeCompare(b.father_name || b.lead_student_name || ''));
+        }
         return list;
     }, [defaulters, searchKeyword, sortBy]);
 
@@ -291,9 +389,15 @@ export default function DefaultersReportPage() {
             )
             : [...studentDefaulters];
 
-        if (sortBy === 'balance_desc') list.sort((a, b) => b.balance_due - a.balance_due || (a.student_name || '').localeCompare(b.student_name || ''));
-        else if (sortBy === 'class_asc') list.sort((a, b) => (a.class_name || '').localeCompare(b.class_name || '') || (a.student_name || '').localeCompare(b.student_name || ''));
-        else list.sort((a, b) => (a.student_name || '').localeCompare(b.student_name || ''));
+        const getStuRank = (r: DefaulterStudent) => typeof r.class_rank === 'number' ? r.class_rank : getClassPriorityRank(r.class_name);
+
+        if (sortBy === 'class_desc') {
+            list.sort((a, b) => (getStuRank(b) - getStuRank(a)) || (b.balance_due - a.balance_due) || (a.student_name || '').localeCompare(b.student_name || ''));
+        } else if (sortBy === 'balance_desc') {
+            list.sort((a, b) => b.balance_due - a.balance_due || (a.student_name || '').localeCompare(b.student_name || ''));
+        } else {
+            list.sort((a, b) => (a.student_name || '').localeCompare(b.student_name || ''));
+        }
         return list;
     }, [studentDefaulters, searchKeyword, sortBy]);
 
@@ -311,6 +415,8 @@ export default function DefaultersReportPage() {
         const remarkHeader = remarksColLabel.trim() || 'Remarks / Action Notes';
         const sName = schoolInfo.school_name || 'Shaheen English Model School';
         const sSub = [schoolInfo.school_address, schoolInfo.phone].filter(Boolean).join(' • ');
+        const sLogo = schoolInfo.logo_url || resolveSchoolLogoUrl(null);
+        const filterLabel = defaulterType === 'all_records' ? 'ALL' : defaulterType === 'all' ? 'UNPAID + PARTIAL' : defaulterType.toUpperCase();
 
         const tableRows = viewMode === 'family'
             ? filteredDefaulters.map((d, idx) => `
@@ -320,7 +426,12 @@ export default function DefaultersReportPage() {
                     <td>
                         <strong>${d.father_name || d.family_name || '—'}</strong>
                         <div style="font-size:9.5px;color:#475569;margin-top:2px;">
-                            ${d.covered_students.map(m => `${m.student_name} (${m.class_name})`).join(', ')}
+                            ${d.covered_students.map(m => {
+                                const isLead = m.is_lead || Number(m.student_id) === Number(d.lead_student_id);
+                                return isLead
+                                    ? `<strong style="font-weight:800;color:#0f172a;">${m.student_name} (${m.class_name})</strong>`
+                                    : `${m.student_name} (${m.class_name})`;
+                            }).join(', ')}
                         </div>
                     </td>
                     <td style="white-space:nowrap;">${d.father_phone || '—'}</td>
@@ -328,8 +439,8 @@ export default function DefaultersReportPage() {
                     <td style="text-align:right;">${Number(d.tuition_due).toLocaleString()}</td>
                     <td style="text-align:right;">${Number(d.prev_balance_due).toLocaleString()}</td>
                     <td style="text-align:right;">${Number(d.paid_latest).toLocaleString()}</td>
-                    <td style="text-align:right;font-weight:800;color:#b91c1c;">${Number(d.balance_due).toLocaleString()}</td>
-                    <td style="text-align:center;text-transform:uppercase;font-size:9.5px;font-weight:700;">${d.status}</td>
+                    <td style="text-align:right;font-weight:800;color:${Number(d.balance_due) > 0 ? '#b91c1c' : '#15803d'};">${Number(d.balance_due).toLocaleString()}</td>
+                    <td style="text-align:center;text-transform:uppercase;font-size:9.5px;font-weight:700;color:${getDefaulterStatusStyle(d.status).color};">${d.status}</td>
                     <td style="min-width:170px;height:28px;">&nbsp;</td>
                 </tr>
             `).join('')
@@ -337,14 +448,14 @@ export default function DefaultersReportPage() {
                 <tr>
                     <td style="text-align:center;">${idx + 1}</td>
                     <td style="white-space:nowrap;">${r.admission_no || '—'}</td>
-                    <td><strong>${r.student_name}</strong><div style="font-size:9.5px;color:#475569;">Fam: ${r.family_id}</div></td>
+                    <td>${r.is_lead ? `<strong style="font-weight:800;color:#0f172a;">${r.student_name}</strong>` : `<span>${r.student_name}</span>`}<div style="font-size:9.5px;color:#475569;">Fam: ${r.family_id}</div></td>
                     <td>${r.father_name || '—'}</td>
                     <td style="white-space:nowrap;">${r.father_phone || '—'}</td>
                     <td>${r.class_name} (${r.section_name})</td>
                     <td>${r.pending_months.join(', ') || '—'}</td>
                     <td style="text-align:right;">${Number(r.student_fee_share).toLocaleString()}</td>
-                    <td style="text-align:right;font-weight:800;color:#b91c1c;">${Number(r.balance_due).toLocaleString()}</td>
-                    <td style="text-align:center;text-transform:uppercase;font-size:9.5px;font-weight:700;">${r.status}</td>
+                    <td style="text-align:right;font-weight:800;color:${Number(r.balance_due) > 0 ? '#b91c1c' : '#15803d'};">${Number(r.balance_due).toLocaleString()}</td>
+                    <td style="text-align:center;text-transform:uppercase;font-size:9.5px;font-weight:700;color:${getDefaulterStatusStyle(r.status).color};">${r.status}</td>
                     <td style="min-width:170px;height:28px;">&nbsp;</td>
                 </tr>
             `).join('');
@@ -353,9 +464,31 @@ export default function DefaultersReportPage() {
             ? ['#', 'Family ID', 'Father & Defaulter Children', 'Contact', 'Pending Months', 'Tuition Due', 'Prev. Arrears', 'Paid', 'Balance Due', 'Status', remarkHeader]
             : ['#', 'Adm#', 'Student / Family', 'Father Name', 'Contact', 'Class / Sec', 'Pending Months', 'Fee Share', 'Family Bal Due', 'Status', remarkHeader];
 
+        const totTuition = filteredDefaulters.reduce((s, d) => s + d.tuition_due, 0);
+        const totPrev = filteredDefaulters.reduce((s, d) => s + d.prev_balance_due, 0);
+        const totPaid = filteredDefaulters.reduce((s, d) => s + d.paid_latest, 0);
         const totDue = viewMode === 'family'
             ? filteredDefaulters.reduce((s, d) => s + d.balance_due, 0)
             : dedupStudentBalanceTotal.totalDue;
+        const totShare = filteredStudents.reduce((s, r) => s + r.student_fee_share, 0);
+
+        const grandTotalRow = viewMode === 'family'
+            ? `<tr class="grand-total-row">
+                <td colspan="5" style="text-align:right;">GRAND TOTAL (${filteredDefaulters.length} families):</td>
+                <td style="text-align:right;">${fmtPKR(totTuition)}</td>
+                <td style="text-align:right;">${fmtPKR(totPrev)}</td>
+                <td style="text-align:right;">${fmtPKR(totPaid)}</td>
+                <td style="text-align:right;color:#b91c1c;">${fmtPKR(totDue)}</td>
+                <td></td>
+                <td></td>
+            </tr>`
+            : `<tr class="grand-total-row">
+                <td colspan="7" style="text-align:right;">GRAND TOTAL (${dedupStudentBalanceTotal.uniqueSlips} unique vouchers / ${filteredStudents.length} students):</td>
+                <td style="text-align:right;">${fmtPKR(totShare)}</td>
+                <td style="text-align:right;color:#b91c1c;">${fmtPKR(totDue)}</td>
+                <td></td>
+                <td></td>
+            </tr>`;
 
         win.document.write(`
             <html>
@@ -363,18 +496,16 @@ export default function DefaultersReportPage() {
                 <title>Fee Defaulters Report - ${periodTitle}</title>
                 <style>
                     body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10.5px; color: #0f172a; margin: 14px; }
-                    .hdr { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #233D4D; padding-bottom: 8px; margin-bottom: 10px; }
+                    .hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #233D4D; padding-bottom: 8px; margin-bottom: 10px; }
+                    .hdr-brand { display: flex; align-items: center; gap: 10px; }
+                    .hdr-logo { width: 52px; height: 52px; object-fit: contain; border-radius: 6px; }
                     .hdr h2 { margin: 0; color: #233D4D; font-size: 17px; }
                     .meta { font-size: 10.5px; color: #475569; margin-top: 2px; }
-                    .kpis { display: flex; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
-                    .kpi { border: 1px solid #cbd5e1; border-left: 3px solid #233D4D; background: #f8fafc; padding: 6px 10px; border-radius: 6px; min-width: 130px; }
-                    .kpi small { display: block; font-size: 9px; color: #64748b; text-transform: uppercase; font-weight: 700; }
-                    .kpi strong { font-size: 13px; color: #0f172a; }
                     table { width: 100%; border-collapse: collapse; margin-top: 6px; }
                     th, td { border: 1px solid #94a3b8; padding: 5px 7px; vertical-align: middle; }
                     th { background: #233D4D; color: #ffffff; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.03em; text-align: left; }
                     tr:nth-child(even) td { background: #f8fafc; }
-                    tfoot td { background: #e2e8f0 !important; font-weight: 800; font-size: 11px; }
+                    tr.grand-total-row td { background: #e2e8f0 !important; font-weight: 800; font-size: 11px; border-top: 2px solid #233D4D; }
                     @media print {
                         @page { size: A4 landscape; margin: 8mm; }
                         body { -webkit-print-color-adjust: exact; margin: 0; }
@@ -384,46 +515,48 @@ export default function DefaultersReportPage() {
             </head>
             <body>
                 <div class="hdr">
-                    <div>
-                        <h2>${sName} Fee Defaulters Register (${viewMode === 'family' ? 'Family-wise' : 'Student-wise'})</h2>
-                        <div class="meta">${sSub ? sSub + ' | ' : ''}Period: <strong>${periodTitle}</strong> | Class: <strong>${classLabel}${secLabel ? ' (' + secLabel + ')' : ''}</strong> | Filter: <strong>${defaulterType.toUpperCase()}</strong></div>
+                    <div class="hdr-brand">
+                        <img id="schoolLogoImg" class="hdr-logo" src="${sLogo}" alt="School Logo" onerror="this.style.display='none'" />
+                        <div>
+                            <h2>${sName} — Fee Defaulters Register (${viewMode === 'family' ? 'Family-wise' : 'Student-wise'})</h2>
+                            <div class="meta">${sSub ? sSub + ' | ' : ''}Period: <strong>${periodTitle}</strong> | Class: <strong>${classLabel}${secLabel ? ' (' + secLabel + ')' : ''}</strong> | Filter: <strong>${filterLabel}</strong></div>
+                        </div>
                     </div>
                     <div style="text-align:right;font-size:10px;color:#475569;">
                         Printed: ${new Date().toLocaleDateString('en-PK')} ${new Date().toLocaleTimeString('en-PK', { hour: '2-digit', minute: '2-digit' })}
                     </div>
-                </div>
-                <div class="kpis">
-                    <div class="kpi"><small>Defaulter Families</small><strong>${filteredDefaulters.length}</strong></div>
-                    <div class="kpi"><small>Affected Students</small><strong>${filteredStudents.length}</strong></div>
-                    <div class="kpi" style="border-left-color:#dc2626;"><small>Total Balance Due</small><strong style="color:#b91c1c;">${fmtPKR(totDue)}</strong></div>
-                    ${summary ? `
-                        <div class="kpi"><small>Tuition Pending</small><strong>${fmtPKR(summary.total_tuition_due)}</strong></div>
-                        <div class="kpi"><small>Prev. Arrears Pending</small><strong>${fmtPKR(summary.total_prev_balance_due)}</strong></div>
-                        <div class="kpi"><small>Extra Pending</small><strong>${fmtPKR(summary.total_extra_due)}</strong></div>
-                    ` : ''}
                 </div>
                 <table>
                     <thead>
                         <tr>${headers.map(h => `<th>${h}</th>`).join('')}</tr>
                     </thead>
                     <tbody>
-                        ${tableRows || `<tr><td colspan="${headers.length}" style="text-align:center;padding:18px;">No defaulters found.</td></tr>`}
+                        ${tableRows ? tableRows + grandTotalRow : `<tr><td colspan="${headers.length}" style="text-align:center;padding:18px;">No defaulters found.</td></tr>`}
                     </tbody>
-                    <tfoot>
-                        <tr>
-                            <td colspan="${viewMode === 'family' ? 8 : 8}" style="text-align:right;">TOTAL RECEIVABLE DUE (${viewMode === 'family' ? `${filteredDefaulters.length} families` : `${dedupStudentBalanceTotal.uniqueSlips} unique vouchers`}):</td>
-                            <td style="text-align:right;color:#b91c1c;">${fmtPKR(totDue)}</td>
-                            <td></td>
-                            <td></td>
-                        </tr>
-                    </tfoot>
                 </table>
+                <script>
+                    (function () {
+                        var done = false;
+                        function triggerPrint() {
+                            if (done) return;
+                            done = true;
+                            window.print();
+                        }
+                        var img = document.getElementById('schoolLogoImg');
+                        if (!img || img.complete) {
+                            setTimeout(triggerPrint, 250);
+                        } else {
+                            img.onload = function () { setTimeout(triggerPrint, 120); };
+                            img.onerror = function () { setTimeout(triggerPrint, 120); };
+                            setTimeout(triggerPrint, 1400);
+                        }
+                    })();
+                </script>
             </body>
             </html>
         `);
         win.document.close();
         win.focus();
-        setTimeout(() => { win.print(); }, 350);
     };
 
     const buildExportRows = (): Record<string, string | number>[] => {
@@ -432,7 +565,7 @@ export default function DefaultersReportPage() {
             return filteredStudents.map((r, i) => ({
                 '#': i + 1,
                 'Adm#': r.admission_no || '',
-                'Student Name': r.student_name,
+                'Student Name': r.is_lead ? `${r.student_name} [LEAD]` : r.student_name,
                 'Father Name': r.father_name || '',
                 'Contact': r.father_phone || '',
                 'Family ID': String(r.family_id || ''),
@@ -450,7 +583,10 @@ export default function DefaultersReportPage() {
             'Family ID': String(d.family_id),
             'Father Name': d.father_name || '',
             'Contact': d.father_phone || '',
-            'Covered Students': d.covered_students.map(m => `${m.student_name} (${m.class_name})`).join(', '),
+            'Covered Students': d.covered_students.map(m => {
+                const isLead = m.is_lead || Number(m.student_id) === Number(d.lead_student_id);
+                return isLead ? `${m.student_name} (${m.class_name}) [LEAD]` : `${m.student_name} (${m.class_name})`;
+            }).join(', '),
             'Students Count': d.children_count,
             'Pending Months': d.pending_months.join(', '),
             'Tuition Due': d.tuition_due,
@@ -465,21 +601,191 @@ export default function DefaultersReportPage() {
         }));
     };
 
-    const handleExportExcel = () => {
+    const embedLogoInXlsxBuffer = async (xlsxBuffer: ArrayBuffer, logoUrl: string): Promise<Blob> => {
+        try {
+            const imgRes = await fetch(logoUrl, { cache: 'force-cache' });
+            if (!imgRes.ok) throw new Error('logo fetch failed');
+            const contentType = (imgRes.headers.get('content-type') || '').toLowerCase();
+            const ext = contentType.includes('jpeg') || contentType.includes('jpg') || /\.jpe?g(\?|$)/i.test(logoUrl) ? 'jpeg' : 'png';
+            const imgBytes = await imgRes.arrayBuffer();
+
+            const zip = await JSZip.loadAsync(xlsxBuffer);
+            zip.file(`xl/media/logo.${ext}`, imgBytes);
+
+            zip.file(
+                'xl/drawings/drawing1.xml',
+                `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/spreadsheetml/2006/drawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <xdr:oneCellAnchor>
+    <xdr:from><xdr:col>0</xdr:col><xdr:colOff>38100</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>25400</xdr:rowOff></xdr:from>
+    <xdr:ext cx="647700" cy="647700"/>
+    <xdr:pic>
+      <xdr:nvPicPr>
+        <xdr:cNvPr id="2" name="SchoolLogo"/>
+        <xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr>
+      </xdr:nvPicPr>
+      <xdr:blipFill>
+        <a:blip r:embed="rId1"/>
+        <a:stretch><a:fillRect/></a:stretch>
+      </xdr:blipFill>
+      <xdr:spPr>
+        <xdr:xfrm><a:off x="0" y="0"/><a:ext cx="647700" cy="647700"/></xdr:xfrm>
+        <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+      </xdr:spPr>
+    </xdr:pic>
+    <xdr:clientData/>
+  </xdr:oneCellAnchor>
+</xdr:wsDr>`
+            );
+
+            zip.file(
+                'xl/drawings/_rels/drawing1.xml.rels',
+                `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/logo.${ext}"/>
+</Relationships>`
+            );
+
+            zip.file(
+                'xl/worksheets/_rels/sheet1.xml.rels',
+                `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>
+</Relationships>`
+            );
+
+            const ctXml = await zip.file('[Content_Types].xml')?.async('string');
+            if (ctXml && !ctXml.includes('/xl/drawings/drawing1.xml')) {
+                zip.file(
+                    '[Content_Types].xml',
+                    ctXml.replace(
+                        '</Types>',
+                        '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>'
+                    )
+                );
+            }
+
+            const sheetXml = await zip.file('xl/worksheets/sheet1.xml')?.async('string');
+            if (sheetXml && !sheetXml.includes('<drawing ')) {
+                const updatedSheet = sheetXml.includes('<extLst')
+                    ? sheetXml.replace('<extLst', '<drawing r:id="rId1"/><extLst')
+                    : sheetXml.replace('</worksheet>', '<drawing r:id="rId1"/></worksheet>');
+                zip.file('xl/worksheets/sheet1.xml', updatedSheet);
+            }
+
+            return await zip.generateAsync({
+                type: 'blob',
+                mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            });
+        } catch {
+            return new Blob([xlsxBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        }
+    };
+
+    const handleExportExcel = async () => {
         const rows = buildExportRows();
         if (!rows.length) return;
-        const ws = XLSX.utils.json_to_sheet(rows);
+        const headers = Object.keys(rows[0]);
+        const sName = schoolInfo.school_name || 'Shaheen English Model School';
+        const sSub = [schoolInfo.school_address, schoolInfo.phone].filter(Boolean).join(' | ');
+        const sLogo = schoolInfo.logo_url || resolveSchoolLogoUrl(null);
+        const filterLabel = defaulterType === 'all_records' ? 'ALL' : defaulterType === 'all' ? 'UNPAID + PARTIAL' : defaulterType.toUpperCase();
+
+        const totalRow: (string | number)[] = viewMode === 'family'
+            ? [
+                '',
+                `GRAND TOTAL (${filteredDefaulters.length} Families)`,
+                '', '', '',
+                filteredDefaulters.reduce((s, d) => s + d.children_count, 0),
+                '',
+                filteredDefaulters.reduce((s, d) => s + d.tuition_due, 0),
+                filteredDefaulters.reduce((s, d) => s + d.prev_balance_due, 0),
+                filteredDefaulters.reduce((s, d) => s + d.extra_due, 0),
+                filteredDefaulters.reduce((s, d) => s + d.total_billed_latest, 0),
+                filteredDefaulters.reduce((s, d) => s + d.paid_latest, 0),
+                filteredDefaulters.reduce((s, d) => s + d.balance_due, 0),
+                '', '', ''
+            ]
+            : [
+                '',
+                `GRAND TOTAL (${dedupStudentBalanceTotal.uniqueSlips} Unique Vouchers / ${filteredStudents.length} Students)`,
+                '', '', '', '', '', '', '',
+                filteredStudents.reduce((s, r) => s + r.student_fee_share, 0),
+                dedupStudentBalanceTotal.totalDue,
+                '', ''
+            ];
+
+        const aoa: (string | number)[][] = [
+            ['', sName],
+            ['', `Fee Defaulters Register (${viewMode === 'family' ? 'Family-wise' : 'Student-wise'})`],
+            ['', `${sSub ? sSub + ' | ' : ''}Period: ${periodTitle} | Class: ${classLabel}${secLabel ? ' (' + secLabel + ')' : ''} | Filter: ${defaulterType === 'all_records' ? 'ALL' : defaulterType === 'all' ? 'UNPAID + PARTIAL' : defaulterType.toUpperCase()}`],
+            [],
+            headers,
+            ...rows.map(r => headers.map(h => r[h])),
+            totalRow
+        ];
+
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!rows'] = [{ hpt: 22 }, { hpt: 18 }, { hpt: 18 }, { hpt: 8 }];
+        ws['!cols'] = headers.map((h, i) => ({
+            wch: i === 0 ? 11 : Math.max(h.length + 2, h.includes('Covered') ? 42 : h.includes('Name') || h.includes('Remarks') ? 24 : 14)
+        }));
+
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'Defaulters');
-        XLSX.writeFile(wb, `Defaulters_Report_${viewMode}_${periodMode}.xlsx`);
+        const rawBuf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+        const blob = await embedLogoInXlsxBuffer(rawBuf, sLogo);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Defaulters_Report_${viewMode}_${periodMode}.xlsx`;
+        a.click();
+        URL.revokeObjectURL(url);
     };
 
     const handleExportCSV = () => {
         const rows = buildExportRows();
         if (!rows.length) return;
         const headers = Object.keys(rows[0]);
+        const sName = schoolInfo.school_name || 'Shaheen English Model School';
+        const sLogo = schoolInfo.logo_url || resolveSchoolLogoUrl(null);
+        const filterLabel = defaulterType === 'all_records' ? 'ALL' : defaulterType === 'all' ? 'UNPAID + PARTIAL' : defaulterType.toUpperCase();
         const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-        const csv = [headers.map(esc).join(','), ...rows.map(r => headers.map(h => esc(r[h])).join(','))].join('\n');
+
+        const totalRow: (string | number)[] = viewMode === 'family'
+            ? [
+                '',
+                `GRAND TOTAL (${filteredDefaulters.length} Families)`,
+                '', '', '',
+                filteredDefaulters.reduce((s, d) => s + d.children_count, 0),
+                '',
+                filteredDefaulters.reduce((s, d) => s + d.tuition_due, 0),
+                filteredDefaulters.reduce((s, d) => s + d.prev_balance_due, 0),
+                filteredDefaulters.reduce((s, d) => s + d.extra_due, 0),
+                filteredDefaulters.reduce((s, d) => s + d.total_billed_latest, 0),
+                filteredDefaulters.reduce((s, d) => s + d.paid_latest, 0),
+                filteredDefaulters.reduce((s, d) => s + d.balance_due, 0),
+                '', '', ''
+            ]
+            : [
+                '',
+                `GRAND TOTAL (${dedupStudentBalanceTotal.uniqueSlips} Unique Vouchers / ${filteredStudents.length} Students)`,
+                '', '', '', '', '', '', '',
+                filteredStudents.reduce((s, r) => s + r.student_fee_share, 0),
+                dedupStudentBalanceTotal.totalDue,
+                '', ''
+            ];
+
+        const metaLines = [
+            [sName, `Period: ${periodTitle}`, `Class: ${classLabel}${secLabel ? ' (' + secLabel + ')' : ''}`, `Logo: ${sLogo}`].map(esc).join(','),
+            ''
+        ];
+        const csv = [
+            ...metaLines,
+            headers.map(esc).join(','),
+            ...rows.map(r => headers.map(h => esc(r[h])).join(',')),
+            totalRow.map(esc).join(',')
+        ].join('\n');
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -589,7 +895,7 @@ export default function DefaultersReportPage() {
                                 <div className="col-6 col-md-2">
                                     <label className="form-label fw-bold text-muted small mb-1" style={{ fontSize: 10, textTransform: 'uppercase' }}>Month</label>
                                     <select className="form-select form-select-sm fw-semibold" value={month} onChange={e => setMonth(e.target.value)} disabled={loadingMonths || availableMonths.length === 0} style={{ borderRadius: 10 }}>
-                                        {availableMonths.length > 0 ? availableMonths.map(m => <option key={m.value} value={m.value}>{m.label}</option>) : <option value="">No Slips</option>}
+                                        {availableMonths.length > 0 ? availableMonths.map(m => <option key={`${m.value}-${m.year || ''}`} value={m.value}>{m.label}{m.year ? ` (${m.year})` : ''}</option>) : <option value="">No Slips</option>}
                                     </select>
                                 </div>
                             )}
@@ -599,13 +905,13 @@ export default function DefaultersReportPage() {
                                     <div className="col-6 col-md-2">
                                         <label className="form-label fw-bold text-muted small mb-1" style={{ fontSize: 10, textTransform: 'uppercase' }}>From Month</label>
                                         <select className="form-select form-select-sm fw-semibold" value={rangeFromMonth} onChange={e => setRangeFromMonth(e.target.value)} style={{ borderRadius: 10 }}>
-                                            {availableMonths.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                                            {availableMonths.map(m => <option key={`${m.value}-${m.year || ''}`} value={m.value}>{m.label}{m.year ? ` (${m.year})` : ''}</option>)}
                                         </select>
                                     </div>
                                     <div className="col-6 col-md-2">
                                         <label className="form-label fw-bold text-muted small mb-1" style={{ fontSize: 10, textTransform: 'uppercase' }}>To Month</label>
                                         <select className="form-select form-select-sm fw-semibold" value={rangeToMonth} onChange={e => setRangeToMonth(e.target.value)} style={{ borderRadius: 10 }}>
-                                            {availableMonths.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                                            {availableMonths.map(m => <option key={`${m.value}-${m.year || ''}`} value={m.value}>{m.label}{m.year ? ` (${m.year})` : ''}</option>)}
                                         </select>
                                     </div>
                                 </>
@@ -640,10 +946,11 @@ export default function DefaultersReportPage() {
                             </div>
                             <div className="col-6 col-md-1.5" style={{ flex: '1 1 120px' }}>
                                 <label className="form-label fw-bold text-muted small mb-1" style={{ fontSize: 10, textTransform: 'uppercase' }}>Type</label>
-                                <select className="form-select form-select-sm" value={defaulterType} onChange={e => setDefaulterType(e.target.value as 'all' | 'unpaid' | 'partial')} style={{ borderRadius: 10 }}>
+                                <select className="form-select form-select-sm" value={defaulterType} onChange={e => setDefaulterType(e.target.value as 'all' | 'unpaid' | 'partial' | 'all_records')} style={{ borderRadius: 10 }}>
                                     <option value="all">Unpaid + Partial</option>
                                     <option value="unpaid">Unpaid Only</option>
                                     <option value="partial">Partial Only</option>
+                                    <option value="all_records">All</option>
                                 </select>
                             </div>
                             <div className="col-6 col-md-1.5" style={{ flex: '1 1 100px' }}>
@@ -736,9 +1043,9 @@ export default function DefaultersReportPage() {
                         </div>
 
                         <div className="d-flex align-items-center gap-2 flex-wrap">
-                            <select className="form-select form-select-sm" style={{ width: 155, borderRadius: 9, fontSize: 11.5 }} value={sortBy} onChange={e => setSortBy(e.target.value as 'balance_desc' | 'class_asc' | 'name_asc')}>
+                            <select className="form-select form-select-sm" style={{ width: 195, borderRadius: 9, fontSize: 11.5 }} value={sortBy} onChange={e => setSortBy(e.target.value as 'class_desc' | 'balance_desc' | 'name_asc')}>
+                                <option value="class_desc">Sort: Class Priority (High → Low)</option>
                                 <option value="balance_desc">Sort: Highest Due</option>
-                                <option value="class_asc">Sort: Class Wise</option>
                                 <option value="name_asc">Sort: Name A–Z</option>
                             </select>
                             <button className="btn btn-danger btn-sm fw-bold d-flex align-items-center gap-1" style={{ borderRadius: 9, fontSize: 11.5 }} onClick={handlePrintPDF} disabled={filteredDefaulters.length === 0}>
@@ -795,11 +1102,22 @@ export default function DefaultersReportPage() {
                                             <td style={{ padding: '9px 12px', minWidth: 230 }}>
                                                 <div style={{ fontWeight: 700, color: '#1e293b' }}>{d.father_name || d.family_name}</div>
                                                 <div className="d-flex flex-wrap gap-1 mt-1">
-                                                    {d.covered_students.map(m => (
-                                                        <span key={m.student_id} style={{ fontSize: 10, background: '#f1f5f9', color: '#334155', padding: '1px 6px', borderRadius: 6, border: '1px solid #e2e8f0' }}>
-                                                            {m.student_name} <span style={{ color: '#64748b' }}>({m.class_name})</span>
-                                                        </span>
-                                                    ))}
+                                                    {d.covered_students.map(m => {
+                                                        const isLead = m.is_lead || Number(m.student_id) === Number(d.lead_student_id);
+                                                        return (
+                                                            <span key={m.student_id} style={{
+                                                                fontSize: 10,
+                                                                fontWeight: isLead ? 800 : 400,
+                                                                background: isLead ? '#e2e8f0' : '#f1f5f9',
+                                                                color: isLead ? '#0f172a' : '#475569',
+                                                                padding: '1px 6px',
+                                                                borderRadius: 6,
+                                                                border: isLead ? '1px solid #94a3b8' : '1px solid #e2e8f0'
+                                                            }}>
+                                                                {m.student_name} <span style={{ color: isLead ? '#334155' : '#64748b', fontWeight: isLead ? 700 : 400 }}>({m.class_name})</span>
+                                                            </span>
+                                                        );
+                                                    })}
                                                 </div>
                                             </td>
                                             <td style={{ padding: '9px 12px', whiteSpace: 'nowrap', color: '#334155', fontWeight: 600 }}>{d.father_phone || '—'}</td>
@@ -819,16 +1137,21 @@ export default function DefaultersReportPage() {
                                                 {d.extra_due > 0 ? fmtPKR(d.extra_due) : '—'}
                                             </td>
                                             <td style={{ padding: '9px 12px', textAlign: 'right', color: BRAND.green, fontWeight: 700 }}>{fmtPKR(d.paid_latest)}</td>
-                                            <td style={{ padding: '9px 12px', textAlign: 'right', color: BRAND.red, fontWeight: 800, fontSize: 13 }}>{fmtPKR(d.balance_due)}</td>
+                                            <td style={{ padding: '9px 12px', textAlign: 'right', color: d.balance_due > 0 ? BRAND.red : BRAND.green, fontWeight: 800, fontSize: 13 }}>{fmtPKR(d.balance_due)}</td>
                                             <td style={{ padding: '9px 12px', textAlign: 'center' }}>
-                                                <span style={{
-                                                    background: d.status === 'partial' ? '#ffedd5' : '#fee2e2',
-                                                    color: d.status === 'partial' ? '#c2410c' : '#b91c1c',
-                                                    border: `1px solid ${d.status === 'partial' ? '#fed7aa' : '#fca5a5'}`,
-                                                    padding: '3px 9px', borderRadius: 12, fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase'
-                                                }}>
-                                                    {d.status}
-                                                </span>
+                                                {(() => {
+                                                    const st = getDefaulterStatusStyle(d.status);
+                                                    return (
+                                                        <span style={{
+                                                            background: st.background,
+                                                            color: st.color,
+                                                            border: `1px solid ${st.border}`,
+                                                            padding: '3px 9px', borderRadius: 12, fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase'
+                                                        }}>
+                                                            {d.status}
+                                                        </span>
+                                                    );
+                                                })()}
                                             </td>
                                             <td style={{ padding: '9px 12px', borderLeft: '1px dashed #cbd5e1', background: '#fff' }} />
                                         </tr>
@@ -866,8 +1189,9 @@ export default function DefaultersReportPage() {
                                         <tr key={r.row_key} style={{ background: idx % 2 === 0 ? '#fff' : '#f8fafc' }}>
                                             <td style={{ padding: '9px 12px', color: '#94a3b8', fontSize: 11 }}>{idx + 1}</td>
                                             <td style={{ padding: '9px 12px', fontWeight: 600 }}>{r.admission_no || '—'}</td>
-                                            <td style={{ padding: '9px 12px', fontWeight: 700, color: '#1e293b' }}>
+                                            <td style={{ padding: '9px 12px', fontWeight: r.is_lead ? 800 : 500, color: r.is_lead ? '#0f172a' : '#334155' }}>
                                                 {r.student_name}
+                                                {r.is_lead && r.children_count > 1 && <span className="ms-1 badge bg-dark text-white" style={{ fontSize: 9 }}>Lead</span>}
                                                 {r.children_count > 1 && <span className="ms-1 badge bg-light text-dark border" style={{ fontSize: 9.5 }}>{r.children_count} kids</span>}
                                             </td>
                                             <td style={{ padding: '9px 12px', color: '#475569' }}>{r.father_name || '—'}</td>
@@ -880,16 +1204,21 @@ export default function DefaultersReportPage() {
                                                 ))}
                                             </td>
                                             <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 600 }}>{fmtPKR(r.student_fee_share)}</td>
-                                            <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 800, color: BRAND.red }}>{fmtPKR(r.balance_due)}</td>
+                                            <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 800, color: r.balance_due > 0 ? BRAND.red : BRAND.green }}>{fmtPKR(r.balance_due)}</td>
                                             <td style={{ padding: '9px 12px', textAlign: 'center' }}>
-                                                <span style={{
-                                                    background: r.status === 'partial' ? '#ffedd5' : '#fee2e2',
-                                                    color: r.status === 'partial' ? '#c2410c' : '#b91c1c',
-                                                    border: `1px solid ${r.status === 'partial' ? '#fed7aa' : '#fca5a5'}`,
-                                                    padding: '3px 9px', borderRadius: 12, fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase'
-                                                }}>
-                                                    {r.status}
-                                                </span>
+                                                {(() => {
+                                                    const st = getDefaulterStatusStyle(r.status);
+                                                    return (
+                                                        <span style={{
+                                                            background: st.background,
+                                                            color: st.color,
+                                                            border: `1px solid ${st.border}`,
+                                                            padding: '3px 9px', borderRadius: 12, fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase'
+                                                        }}>
+                                                            {r.status}
+                                                        </span>
+                                                    );
+                                                })()}
                                             </td>
                                             <td style={{ padding: '9px 12px', borderLeft: '1px dashed #cbd5e1', background: '#fff' }} />
                                         </tr>

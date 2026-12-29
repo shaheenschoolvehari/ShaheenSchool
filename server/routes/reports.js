@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
+const { getClassSeniorityRank } = require('../utils/feeBillingHelpers');
 
 // ─── 1. Student Report (class, section, status & academic year wise) ─────────
 router.get('/students', async (req, res) => {
@@ -1737,20 +1738,23 @@ router.get('/defaulters', async (req, res) => {
         acctMap.forEach(slips => {
             slips.sort((a, b) => (a.year - b.year) || (a.month - b.month) || (a.slip_id - b.slip_id));
             const latest = slips[slips.length - 1];
+            const includeAllRecords = defaulter_type === 'all_records';
             const isTrustedSettled = ['settled', 'satteled', 'trusted'].includes((latest.status || '').toLowerCase()) && parseFloat(latest.total_amount || 0) <= 0;
-            if (isTrustedSettled) return;
+            if (!includeAllRecords && isTrustedSettled) return;
 
             const totalLatest = parseFloat(latest.total_amount || 0);
             const paidLatest = parseFloat(latest.paid_amount || 0);
             const balanceDue = Math.max(0, totalLatest - paidLatest);
-            if (balanceDue <= 0) return;
+            if (!includeAllRecords && balanceDue <= 0) return;
             if (minBalNum > 0 && balanceDue < minBalNum) return;
 
             const paidInPeriod = slips.reduce((sum, x) => sum + parseFloat(x.paid_amount || 0), 0);
             const advAdjusted = slips.reduce((sum, x) => sum + parseFloat(x.advance_adjusted || 0), 0);
-            const defStatus = paidLatest > 0 ? 'partial' : 'unpaid';
+            const defStatus = isTrustedSettled
+                ? 'settled'
+                : (balanceDue <= 0 ? 'paid' : (paidLatest > 0 ? 'partial' : 'unpaid'));
 
-            if (defaulter_type && defaulter_type !== 'all' && defStatus !== defaulter_type) return;
+            if (!includeAllRecords && defaulter_type && defaulter_type !== 'all' && defaulter_type !== 'unpaid_partial' && defStatus !== defaulter_type) return;
 
             const items = lineBySlip[latest.slip_id] || [];
             let tBilled = 0, tPaid = 0, pbBilled = 0, pbPaid = 0, exBilled = 0, exPaid = 0;
@@ -1766,7 +1770,7 @@ router.get('/defaulters', async (req, res) => {
             const prevBalanceDue = Math.max(0, pbBilled - pbPaid);
             const extraDue = Math.max(0, exBilled - exPaid);
 
-            const members = (latest.family_id && membersByFamily[latest.family_id]?.length)
+            const rawMembers = (latest.family_id && membersByFamily[latest.family_id]?.length)
                 ? membersByFamily[latest.family_id]
                 : (memberByStuId[latest.student_id] ? [memberByStuId[latest.student_id]] : [{
                     student_id: latest.student_id,
@@ -1782,6 +1786,23 @@ router.get('/defaulters', async (req, res) => {
                     section_name: latest.section_name || '—',
                     monthly_fee: tBilled
                 }]);
+
+            const members = rawMembers
+                .map(m => ({
+                    ...m,
+                    is_lead: Number(m.student_id) === Number(latest.student_id),
+                    class_rank: getClassSeniorityRank(m.class_name, m.class_id)
+                }))
+                .sort((a, b) =>
+                    (b.class_rank - a.class_rank) ||
+                    ((b.is_lead ? 1 : 0) - (a.is_lead ? 1 : 0)) ||
+                    (a.student_name || '').localeCompare(b.student_name || '')
+                );
+
+            const leadMember = members.find(m => m.is_lead) || members[0];
+            const highestFamilyClassRank = members.length > 0
+                ? Math.max(...members.map(m => m.class_rank))
+                : getClassSeniorityRank(latest.class_name, latest.class_id);
 
             const pendingMonths = slips
                 .filter(x => Math.max(0, parseFloat(x.total_amount || 0) - parseFloat(x.paid_amount || 0)) > 0)
@@ -1799,14 +1820,17 @@ router.get('/defaulters', async (req, res) => {
                 family_name: latest.family_name || latest.father_name || latest.student_name,
                 father_name: latest.father_name || members[0]?.father_name || '—',
                 father_phone: latest.father_phone || members[0]?.father_phone || '—',
-                lead_student_name: latest.student_name,
-                lead_admission_no: latest.admission_no,
+                lead_student_id: latest.student_id,
+                lead_student_name: leadMember?.student_name || latest.student_name,
+                lead_admission_no: leadMember?.admission_no || latest.admission_no,
+                lead_class_name: leadMember?.class_name || latest.class_name || '—',
+                lead_class_rank: highestFamilyClassRank,
                 class_name: Array.from(new Set(members.map(m => `${m.class_name}${m.section_name ? ` (${m.section_name})` : ''}`))).join(', '),
                 children_count: members.length,
                 covered_students: members,
                 pending_months: pendingMonths,
                 pending_months_count: pendingMonths.length,
-                due_date: latest.due_date ? String(latest.due_date).slice(0, 10) : null,
+                due_date: latest.due_date ? new Date(latest.due_date).toISOString().slice(0, 10) : null,
                 last_payment_date: lastPaymentDate,
                 tuition_due: tuitionDue,
                 prev_balance_due: prevBalanceDue,
@@ -1831,6 +1855,7 @@ router.get('/defaulters', async (req, res) => {
                     row_key: `${latest.slip_id}_${m.student_id}`,
                     slip_id: latest.slip_id,
                     student_id: m.student_id,
+                    is_lead: m.is_lead,
                     admission_no: m.admission_no,
                     roll_no: m.roll_no || '',
                     student_name: m.student_name,
@@ -1838,6 +1863,7 @@ router.get('/defaulters', async (req, res) => {
                     father_phone: m.father_phone || famRecord.father_phone,
                     family_id: famRecord.family_id,
                     class_name: m.class_name,
+                    class_rank: m.class_rank,
                     section_name: m.section_name,
                     children_count: members.length,
                     student_fee_share: feeShare,
@@ -1850,8 +1876,8 @@ router.get('/defaulters', async (req, res) => {
             });
         });
 
-        defaulters.sort((a, b) => b.balance_due - a.balance_due);
-        studentDefaulters.sort((a, b) => (a.class_name || '').localeCompare(b.class_name || '') || (a.student_name || '').localeCompare(b.student_name || ''));
+        defaulters.sort((a, b) => (b.lead_class_rank - a.lead_class_rank) || (b.balance_due - a.balance_due) || (a.father_name || '').localeCompare(b.father_name || ''));
+        studentDefaulters.sort((a, b) => (b.class_rank - a.class_rank) || (b.balance_due - a.balance_due) || (a.student_name || '').localeCompare(b.student_name || ''));
 
         const affectedStudentIds = new Set();
         defaulters.forEach(d => d.covered_students.forEach(m => affectedStudentIds.add(m.student_id)));
