@@ -821,7 +821,7 @@ async function executeStudentReactivation(client, studentId, payload = {}) {
                         head_name: 'Advance Fee Adjusted',
                         amount: -advanceDeducted,
                         is_carried_forward: false,
-                        note: 'Adjusted from previous advance deposit (پیشگی فیس کٹوتی)'
+                        // note: 'Adjusted from previous advance deposit (پیشگی فیس کٹوتی)'
                     });
                     if (familyId) {
                         await client.query(`UPDATE families SET advance_balance = GREATEST(0, advance_balance - $1) WHERE family_id = $2`, [advanceDeducted, familyId]);
